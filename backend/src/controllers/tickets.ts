@@ -1,0 +1,70 @@
+import type { RequestHandler } from "express";
+import { z } from "zod";
+import { HttpError } from "../middleware/http-error.ts";
+import type { ticketService } from "../services/tickets.ts";
+import { status } from "../types/tickets.ts";
+
+function text(min: number, max: number) {
+  return z
+    .string()
+    .regex(/\S/)
+    .refine((value) => {
+      const count = Array.from(value).length;
+      return count >= min && count <= max;
+    });
+}
+const body = z.strictObject({
+  title: text(3, 150),
+  assetCode: text(1, 100),
+  description: text(10, 2000),
+});
+const identifier = z
+  .string()
+  .regex(/^[1-9]\d{0,9}$/)
+  .transform(Number)
+  .pipe(z.int().max(2147483647));
+const instant = z.iso
+  .datetime()
+  .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/);
+const query = z.strictObject({
+  status: status.optional(),
+  createdFrom: instant.optional(),
+  createdBefore: instant.optional(),
+});
+
+// Normalize only for comparison. Date would lose microseconds.
+function sortable(utc: string) {
+  return utc.slice(0, 19) + utc.slice(20, -1).padEnd(6, "0");
+}
+
+export function ticketControllers(service: ReturnType<typeof ticketService>) {
+  const create: RequestHandler = async (req, res) => {
+    const fields = body.safeParse(req.body);
+    if (!fields.success) throw new HttpError(422, "Invalid request");
+    res.status(201).json(await service.create(res.locals.user!, fields.data));
+  };
+  const detail: RequestHandler = async (req, res) => {
+    const id = identifier.safeParse(req.params.ticketId);
+    if (!id.success) throw new HttpError(400, "Invalid ticket ID");
+    res.json(await service.detail(res.locals.user!, id.data));
+  };
+  const list: RequestHandler = async (req, res) => {
+    const filters = query.safeParse(req.query);
+    if (!filters.success) throw new HttpError(400, "Invalid query parameters");
+    const { status, createdFrom, createdBefore } = filters.data;
+    if (
+      createdFrom &&
+      createdBefore &&
+      sortable(createdFrom) >= sortable(createdBefore)
+    )
+      throw new HttpError(400, "createdFrom must precede createdBefore");
+    res.json(
+      await service.list(res.locals.user!, {
+        ...(status && { status }),
+        ...(createdFrom && { createdFrom }),
+        ...(createdBefore && { createdBefore }),
+      }),
+    );
+  };
+  return { create, detail, list };
+}

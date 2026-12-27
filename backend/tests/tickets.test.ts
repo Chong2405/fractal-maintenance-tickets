@@ -1,0 +1,351 @@
+import request from "supertest";
+import { expect, it, vi } from "vitest";
+import {
+  setup,
+  signIn,
+  reporter,
+  operator,
+  operatorEmail,
+  logout,
+} from "./auth-fixture.ts";
+import { idleTimeout } from "../src/config/session.ts";
+import type { Database } from "../src/repositories/database.ts";
+
+const path = "/api/tickets";
+const input = {
+  title: "  ATM offline ",
+  assetCode: "A01",
+  description: "No response after startup",
+};
+const createdAt = "2026-12-27T00:00:00.123456Z";
+const ticket = {
+  id: 9,
+  ...input,
+  createdAt,
+  status: "PENDING",
+  reporter,
+  assignee: null,
+};
+const row = {
+  id: 9,
+  title: input.title,
+  asset_code: input.assetCode,
+  description: input.description,
+  created_at: "2026-12-27 00:00:00.123456",
+  status: "PENDING",
+  reporter_id: 1,
+  reporter_name: "Reporter",
+  assignee_id: null,
+  assignee_name: null,
+  password_hash: "private",
+  history: ["private"],
+};
+const other = {
+  ...row,
+  id: 10,
+  reporter_id: 3,
+  assignee_id: 2,
+  assignee_name: "Operator",
+  status: "IN_PROGRESS",
+};
+const publicOther = {
+  ...ticket,
+  id: 10,
+  reporter: { ...reporter, id: 3 },
+  assignee: operator,
+  status: "IN_PROGRESS",
+};
+const procedure = [[{ ticket_id: 9 }], { fieldCount: 0 }];
+async function fixture(email?: string) {
+  const execute = vi.fn<Database["execute"]>();
+  const f = setup(false, [], { execute });
+  const { active, anon } = await signIn(f, email);
+  const get = (suffix = "") =>
+    request(f.app)
+      .get(path + suffix)
+      .set("Cookie", active.cookie);
+  const post = (token = active.token) => {
+    const req = request(f.app)
+      .post(path)
+      .set("Cookie", active.cookie)
+      .type("json");
+    return token ? req.set("X-CSRF-Token", token) : req;
+  };
+  return { f, execute, active, anon, get, post };
+}
+
+it("creates once as session reporter and reads the public committed ticket", async () => {
+  const { post, execute } = await fixture();
+  execute
+    .mockResolvedValueOnce([procedure, []])
+    .mockResolvedValueOnce([[row], []]);
+  await post()
+    .send(input)
+    .expect(201, ticket)
+    .expect("Cache-Control", "no-store");
+  expect(execute.mock.calls).toEqual([
+    [
+      "CALL sp_create_ticket(?, ?, ?, ?)",
+      [1, input.title, input.assetCode, input.description],
+    ],
+    [expect.stringContaining("WHERE t.id = ? AND t.reporter_id = ?"), [9, 1]],
+  ]);
+});
+const symbol = "\u{1F600}";
+it("accepts inclusive code point boundaries", async () => {
+  const { post, execute } = await fixture();
+  for (const [a, b, c] of [
+    [3, 1, 10],
+    [150, 100, 2000],
+  ] as const) {
+    const title = symbol.repeat(a),
+      assetCode = symbol.repeat(b),
+      description = symbol.repeat(c);
+    execute
+      .mockResolvedValueOnce([procedure, []])
+      .mockResolvedValueOnce([
+        [{ ...row, title, asset_code: assetCode, description }],
+        [],
+      ]);
+    await post()
+      .send({ title, assetCode, description })
+      .expect(201, { ...ticket, title, assetCode, description });
+  }
+});
+it("rejects invalid bodies and forged properties before calling MySQL", async () => {
+  const { post, execute } = await fixture();
+  for (const [key, min, max] of [
+    ["title", 3, 150],
+    ["assetCode", 1, 100],
+    ["description", 10, 2000],
+  ] as const) {
+    for (const value of [
+      undefined,
+      null,
+      false,
+      23,
+      {},
+      [],
+      "",
+      " ".repeat(min),
+      "\t".repeat(min),
+      symbol.repeat(min - 1),
+      symbol.repeat(max + 1),
+    ]) {
+      await post()
+        .send({ ...input, [key]: value })
+        .expect(422);
+    }
+  }
+  for (const key of [
+    "id",
+    "reporterId",
+    "actorId",
+    "reporter",
+    "assigneeId",
+    "assignee",
+    "status",
+    "role",
+    "createdAt",
+    "extra",
+  ]) {
+    await post()
+      .send({ ...input, [key]: "RESOLVED" })
+      .expect(422);
+  }
+  for (const raw of ["null", "true", "45", "[]", '"text"'])
+    await post().send(raw).expect(422);
+  await post().send("{").expect(400, { error: "Malformed JSON" });
+  expect(execute).not.toHaveBeenCalled();
+});
+it("denies operator creation", async () => {
+  const { post, execute } = await fixture(operatorEmail);
+  await post().send(input).expect(403, { error: "Access denied" });
+  expect(execute).not.toHaveBeenCalled();
+});
+it("requires fresh session proof and honors logout", async () => {
+  const { f, active, anon, post, get, execute } = await fixture();
+  for (const token of ["", "wrong", anon.token])
+    await post(token).send(input).expect(403, { error: "Invalid CSRF token" });
+  await logout(f, active).expect(204);
+  await get().expect(401);
+  expect(execute).not.toHaveBeenCalled();
+});
+it("rejects anonymous and expired requests on all operations and keeps health independent", async () => {
+  const { f, active, execute } = await fixture();
+  f.advance(idleTimeout);
+  const read = vi.spyOn(f.store, "get");
+  await request(f.app)
+    .get("/api/health")
+    .set("Cookie", active.cookie)
+    .expect(200);
+  expect(read).not.toHaveBeenCalled();
+  for (const cookie of ["", active.cookie]) {
+    for (const req of [
+      request(f.app).get(path),
+      request(f.app).get(path + "/9"),
+      request(f.app).post(path).send(input),
+    ]) {
+      await req
+        .set("Cookie", cookie)
+        .set("X-CSRF-Token", active.token)
+        .expect(401, { error: "Authentication required" });
+    }
+  }
+  expect(execute).not.toHaveBeenCalled();
+});
+it("maps procedure errors without leaking driver details or attempting a read", async () => {
+  const { execute, post } = await fixture();
+  for (const [errno, status, error] of [
+    [51001, 401, "Authentication required"],
+    [51002, 403, "Access denied"],
+    [51003, 404, "Ticket not found"],
+    [51004, 404, "Ticket not found"],
+    [51005, 422, "Select an existing operator"],
+    [51006, 409, "Ticket is already resolved"],
+    [51007, 409, "Assign an operator before starting work"],
+    [51008, 403, "Access denied"],
+    [51009, 409, "Invalid status transition"],
+    [51010, 422, "Invalid request"],
+    [
+      51011,
+      422,
+      "Diagnosis must contain 5 to 2000 characters and cannot be blank",
+    ],
+    [999, 500, "Internal server error"],
+  ] as const) {
+    execute.mockRejectedValueOnce({ errno, message: "private SQL" });
+    await post().send(input).expect(status, { error });
+  }
+  expect(execute).toHaveBeenCalledTimes(12);
+});
+it.each([true, false])(
+  "never replays creation on read failure (missing row %s)",
+  async (missing) => {
+    const { execute, post } = await fixture();
+    execute.mockResolvedValueOnce([procedure, []]);
+    if (missing) execute.mockResolvedValueOnce([[], []]);
+    else execute.mockRejectedValueOnce(new Error("private"));
+    await post().send(input).expect(500, { error: "Internal server error" });
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute.mock.calls[1]?.[0]).toMatch(/^SELECT/);
+  },
+);
+it("scopes reporter list and detail and hides inaccessible tickets like missing ones", async () => {
+  const { execute, get } = await fixture();
+  execute
+    .mockResolvedValueOnce([[row], []])
+    .mockResolvedValueOnce([[row], []])
+    .mockResolvedValue([[], []]);
+  await get().expect(200, [ticket]);
+  await get("/9").expect(200, ticket);
+  for (const id of [10, 2147483647])
+    await get("/" + id).expect(404, { error: "Ticket not found" });
+  expect(
+    execute.mock.calls.map(([sql, args]) => [
+      sql.includes("t.reporter_id = ?"),
+      args,
+    ]),
+  ).toEqual([
+    [true, [1]],
+    [true, [9, 1]],
+    [true, [10, 1]],
+    [true, [2147483647, 1]],
+  ]);
+});
+it("allows operators all reporters in deterministic order and detail", async () => {
+  const { execute, get } = await fixture(operatorEmail);
+  execute
+    .mockResolvedValueOnce([[other, row], []])
+    .mockResolvedValueOnce([[other], []]);
+  await get().expect(200, [publicOther, ticket]);
+  await get("/10").expect(200, publicOther);
+  expect(execute.mock.calls).toEqual([
+    [
+      expect.stringMatching(
+        /WHERE TRUE\s+ORDER BY t.created_at DESC, t.id DESC/,
+      ),
+      [],
+    ],
+    [expect.stringContaining("WHERE t.id = ? AND TRUE"), [10]],
+  ]);
+});
+it("passes status and half-open bounds to SQL with exact microseconds", async () => {
+  const { execute, get } = await fixture();
+  execute.mockResolvedValue([[], []]);
+  for (const status of ["PENDING", "IN_PROGRESS", "RESOLVED"]) {
+    await get("?status=" + status).expect(200, []);
+    expect(execute).toHaveBeenLastCalledWith(
+      expect.stringContaining("t.reporter_id = ? AND t.status = ?"),
+      [1, status],
+    );
+  }
+  const start = "2026-12-27T00:00:00Z";
+  await get("?createdFrom=" + start).expect(200, []);
+  expect(execute).toHaveBeenLastCalledWith(
+    expect.stringContaining("t.created_at >= ?"),
+    [1, "2026-12-27 00:00:00"],
+  );
+  await get("?createdBefore=" + createdAt).expect(200, []);
+  expect(execute).toHaveBeenLastCalledWith(
+    expect.stringContaining("t.created_at < ?"),
+    [1, row.created_at],
+  );
+  execute.mockResolvedValueOnce([[row], []]);
+  await get(
+    "?status=PENDING&createdFrom=" +
+      createdAt +
+      "&createdBefore=2026-12-27T00:00:00.123457Z",
+  ).expect(200, [ticket]);
+  expect(execute).toHaveBeenLastCalledWith(
+    expect.stringContaining(
+      "t.reporter_id = ? AND t.status = ? AND t.created_at >= ? AND t.created_at < ?",
+    ),
+    [1, "PENDING", row.created_at, "2026-12-27 00:00:00.123457"],
+  );
+});
+it("rejects malformed and repeated filters, impossible dates and non-increasing ranges", async () => {
+  const { get, execute } = await fixture();
+  for (const q of [
+    "status=pending",
+    "status=",
+    "status[]=PENDING",
+    "reporterId=3",
+    "status=PENDING&status=PENDING",
+    ...["createdFrom", "createdBefore"].map(
+      (k) => k + "=" + createdAt + "&" + k + "=" + createdAt,
+    ),
+    ...[
+      "2026-02-29T00:00:00Z",
+      "2024-04-31T00:00:00Z",
+      "2026-12-27",
+      "2026-12-27T24:00:00Z",
+      "2026-12-27T00:00Z",
+      "2026-12-27T00:00:00.1234567Z",
+      "2026-12-27T00:00:00+01:00",
+    ].map((t) => "createdFrom=" + t),
+    "createdFrom=" + createdAt + "&createdBefore=2026-12-27T00:00:00.123455Z",
+    "createdFrom=2026-12-27T00:00:00.1Z&createdBefore=2026-12-27T00:00:00.100000Z",
+  ]) {
+    await get("?" + q).expect(400);
+  }
+  expect(execute).not.toHaveBeenCalled();
+});
+it("rejects noncanonical, unsafe and out-of-range IDs", async () => {
+  const { get, execute } = await fixture();
+  for (const id of [
+    "0",
+    "-1",
+    "1.2",
+    "1e2",
+    "0x10",
+    "01",
+    "+1",
+    "%201",
+    "abc",
+    "2147483648",
+    "9007199254740993",
+  ])
+    await get("/" + id).expect(400);
+  expect(execute).not.toHaveBeenCalled();
+});

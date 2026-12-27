@@ -1,10 +1,49 @@
-import express from "express";
+import type { Database } from "./repositories/database.ts";
+import { ticketRouter } from "./routes/tickets.ts";
+import express, { type RequestHandler } from "express";
 import { handleError, notFound } from "./middleware/errors.ts";
+import { noStore } from "./middleware/auth.ts";
 import { api } from "./routes/api.ts";
+import { authRouter } from "./routes/auth.ts";
+import { authService, type AuthDependencies } from "./services/auth.ts";
 
-export const app = express();
-app.disable("x-powered-by");
-app.use(express.json());
-app.use("/api", api);
-app.use(notFound);
-app.use(handleError);
+interface AuthOptions {
+  session: RequestHandler;
+  ticketDatabase?: Database;
+  dependencies: AuthDependencies;
+  production: boolean;
+  trustedProxies?: string[];
+}
+
+export function createApp(auth?: AuthOptions) {
+  const app = express();
+  app.disable("x-powered-by");
+  if (auth?.trustedProxies?.length) app.set("trust proxy", auth.trustedProxies);
+  if (auth) {
+    const service = authService(auth.dependencies);
+    if (auth.ticketDatabase) {
+      // Valid JSON primitives must reach the ticket schema for a 422.
+      app.use(
+        "/api/tickets",
+        noStore,
+        express.json({ strict: false }),
+        auth.session,
+        ticketRouter(service, auth.ticketDatabase),
+      );
+    }
+    app.use(
+      "/api/auth",
+      noStore,
+      express.json(),
+      auth.session,
+      authRouter(service, auth.production),
+    );
+  }
+  app.use(express.json());
+  app.use("/api", api);
+  app.use(notFound);
+  app.use(handleError);
+  return app;
+}
+
+export const app = createApp();

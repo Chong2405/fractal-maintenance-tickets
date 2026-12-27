@@ -1,4 +1,22 @@
+import { DatabaseError } from "../repositories/database.ts";
 import type { ErrorRequestHandler, RequestHandler } from "express";
+import { HttpError } from "./http-error.ts";
+
+const messages: Record<DatabaseError["code"], string> = {
+  ACTOR_NOT_FOUND: "Authentication required",
+  FORBIDDEN_ROLE: "Access denied",
+  TICKET_NOT_FOUND: "Ticket not found",
+  TICKET_INACCESSIBLE: "Ticket not found",
+  INVALID_OPERATOR: "Select an existing operator",
+  TICKET_RESOLVED: "Ticket is already resolved",
+  TICKET_UNASSIGNED: "Assign an operator before starting work",
+  NOT_CURRENT_ASSIGNEE: "Access denied",
+  INVALID_TRANSITION: "Invalid status transition",
+  INVALID_INPUT: "Invalid request",
+  INVALID_DIAGNOSIS:
+    "Diagnosis must contain 5 to 2000 characters and cannot be blank",
+  DATABASE_FAILURE: "Internal server error",
+};
 
 export const notFound: RequestHandler = (_request, response) => {
   response.status(404).json({ error: "Route not found" });
@@ -12,6 +30,16 @@ export const handleError: ErrorRequestHandler = (
 ) => {
   if (response.headersSent) {
     next(error);
+    return;
+  }
+
+  if (error instanceof DatabaseError) {
+    response.status(error.httpStatus).json({ error: messages[error.code] });
+    return;
+  }
+
+  if (error instanceof HttpError) {
+    response.status(error.status).json({ error: error.message });
     return;
   }
 
