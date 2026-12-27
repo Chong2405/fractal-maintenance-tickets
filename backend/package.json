@@ -12,6 +12,7 @@
     "start": "node dist/server.js",
     "start:local": "node --env-file=.env dist/server.js",
     "setup:local": "node scripts/setup-local.mjs",
+    "test:live": "node scripts/test-live.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "format:check": "prettier --check .",
