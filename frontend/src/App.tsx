@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Wrench } from "lucide-react";
+import { localDayBounds } from "./date-filters";
+import { useForm, useWatch } from "react-hook-form";
+import { z } from "zod";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 type User = { id: number; displayName: string; role: "REPORTER" | "OPERATOR" };
 type Ticket = {
@@ -25,8 +33,40 @@ type Event = {
   comment: string | null;
   diagnosis: string | null;
 };
+type TicketInput = { title: string; assetCode: string; description: string };
+function bounded(min: number, max: number) {
+  return z
+    .string()
+    .refine(
+      (value) =>
+        !!value.trim() &&
+        Array.from(value).length >= min &&
+        Array.from(value).length <= max,
+      { message: `Enter ${min} to ${max} nonblank characters` },
+    );
+}
+const createSchema = z.strictObject({
+  title: bounded(3, 150),
+  assetCode: bounded(1, 100),
+  description: bounded(10, 2000),
+});
 
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: false, refetchOnWindowFocus: false },
+    mutations: { retry: false },
+  },
+});
 export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <Workspace />
+    </QueryClientProvider>
+  );
+}
+
+function Workspace() {
+  const queries = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState("");
@@ -37,9 +77,25 @@ export function App() {
   const [selected, setSelected] = useState<Ticket | null>(null);
   const [events, setEvents] = useState<Event[]>([]);
   const [operators, setOperators] = useState<User[]>([]);
-  const [title, setTitle] = useState("");
-  const [assetCode, setAsset] = useState("");
-  const [description, setDescription] = useState("");
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setError,
+    control,
+    formState: { errors },
+  } = useForm<TicketInput>({
+    defaultValues: { title: "", assetCode: "", description: "" },
+  });
+  const titleLength = Array.from(
+    useWatch({ control, name: "title" }) ?? "",
+  ).length;
+  const assetLength = Array.from(
+    useWatch({ control, name: "assetCode" }) ?? "",
+  ).length;
+  const descriptionLength = Array.from(
+    useWatch({ control, name: "description" }) ?? "",
+  ).length;
   const [comment, setComment] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,15 +103,21 @@ export function App() {
   const [statusFilter, setStatusFilter] = useState("");
   const [from, setFrom] = useState("");
   const [before, setBefore] = useState("");
+  const [applied, setApplied] = useState({ status: "", from: "", before: "" });
   const [notifications, setNotifications] = useState<Event[]>([]);
   const [showBell, setShowBell] = useState(false);
   const [tab, setTab] = useState("PENDING");
   const [startNote, setStartNote] = useState("");
   const [showStart, setShowStart] = useState(false);
   const [assigneeChoice, setAssigneeChoice] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
   const generation = useRef(0);
+  const drawer = useRef<HTMLElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
   async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+    const current = generation.current;
     const response = await fetch("/api" + path, options);
+    if (current !== generation.current) throw new Error("Request was canceled");
     if (!response.ok) {
       const error = (await response
         .json()
@@ -66,6 +128,8 @@ export function App() {
         path !== "/auth/me"
       ) {
         generation.current++;
+        void queries.cancelQueries();
+        queries.clear();
         setUser(null);
         setTickets([]);
         setSelected(null);
@@ -73,14 +137,19 @@ export function App() {
         setToken("");
         setOperators([]);
         setNotifications([]);
-        setTitle("");
-        setAsset("");
-        setDescription("");
+        reset();
         setComment("");
         setDiagnosis("");
         setStatusFilter("");
         setFrom("");
         setBefore("");
+        setApplied({ status: "", from: "", before: "" });
+        setShowBell(false);
+        setShowStart(false);
+        setStartNote("");
+        setAssigneeChoice("");
+        setPassword("");
+        setCreateOpen(false);
         setMessage("Your session has expired. Please sign in again.");
         throw new Error("Your session has expired. Please sign in again.");
       }
@@ -118,20 +187,26 @@ export function App() {
       throw error;
     }
   }
-  async function refresh(clear = false) {
+  async function refresh(clear = false, filters = applied) {
     const current = generation.current;
     const params = new URLSearchParams();
-    if (!clear && statusFilter) params.set("status", statusFilter);
-    if (!clear && from)
-      params.set("createdFrom", new Date(from + "T00:00:00").toISOString());
-    if (!clear && before) {
-      const d = new Date(before + "T00:00:00");
-      d.setDate(d.getDate() + 1);
-      params.set("createdBefore", d.toISOString());
+    if (!clear && filters.status) params.set("status", filters.status);
+    if (!clear) {
+      const bounds = localDayBounds(filters.from, filters.before);
+      if (bounds.createdFrom) params.set("createdFrom", bounds.createdFrom);
+      if (bounds.createdBefore)
+        params.set("createdBefore", bounds.createdBefore);
     }
     const [rows, bell] = await Promise.all([
-      api<Ticket[]>("/tickets?" + params),
-      api<Event[]>("/notifications"),
+      queries.fetchQuery({
+        queryKey: ["tickets", user?.id, current, params.toString()],
+        queryFn: ({ signal }) =>
+          api<Ticket[]>("/tickets?" + params, { signal }),
+      }),
+      queries.fetchQuery({
+        queryKey: ["notifications", user?.id, current],
+        queryFn: ({ signal }) => api<Event[]>("/notifications", { signal }),
+      }),
     ]);
     if (current === generation.current) {
       setTickets(rows);
@@ -140,16 +215,34 @@ export function App() {
   }
   async function open(ticket: Ticket) {
     const current = generation.current;
+    if (!selected && document.activeElement instanceof HTMLElement)
+      previousFocus.current = document.activeElement;
     setSelected(ticket);
     const [fresh, history] = await Promise.all([
-      api<Ticket>(`/tickets/${ticket.id}`),
-      api<Event[]>(`/tickets/${ticket.id}/history`),
+      queries.fetchQuery({
+        queryKey: ["ticket", user?.id, current, ticket.id],
+        queryFn: ({ signal }) =>
+          api<Ticket>(`/tickets/${ticket.id}`, { signal }),
+      }),
+      queries.fetchQuery({
+        queryKey: ["history", user?.id, current, ticket.id],
+        queryFn: ({ signal }) =>
+          api<Event[]>(`/tickets/${ticket.id}/history`, { signal }),
+      }),
     ]);
     if (current === generation.current) {
       setSelected(fresh);
       setEvents(history);
     }
   }
+  const selectedId = selected?.id;
+  useEffect(() => {
+    if (!selectedId) return;
+    drawer.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    return () => {
+      previousFocus.current?.focus();
+    };
+  }, [selectedId]);
   useEffect(() => {
     let alive = true;
     fetch("/api/auth/me")
@@ -175,6 +268,29 @@ export function App() {
     let alive = true;
     async function load<T>(path: string): Promise<T> {
       const response = await fetch("/api" + path);
+      if (response.status === 401 && alive) {
+        generation.current++;
+        queries.clear();
+        setUser(null);
+        setToken("");
+        setTickets([]);
+        setSelected(null);
+        setEvents([]);
+        setOperators([]);
+        setNotifications([]);
+        reset();
+        setComment("");
+        setDiagnosis("");
+        setStatusFilter("");
+        setFrom("");
+        setBefore("");
+        setApplied({ status: "", from: "", before: "" });
+        setShowBell(false);
+        setShowStart(false);
+        setStartNote("");
+        setCreateOpen(false);
+        throw new Error("Your session has expired. Please sign in again.");
+      }
       if (!response.ok) throw new Error("Unable to load workspace");
       return response.json() as Promise<T>;
     }
@@ -192,13 +308,13 @@ export function App() {
           setOperators(candidates);
         }
       })
-      .catch(() => {
-        if (alive) setMessage("Unable to load workspace");
+      .catch((error: Error) => {
+        if (alive) setMessage(error.message);
       });
     return () => {
       alive = false;
     };
-  }, [user]);
+  }, [user, queries, reset]);
   async function login(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -225,6 +341,8 @@ export function App() {
     try {
       await write("/auth/logout", "POST", {});
       generation.current++;
+      await queries.cancelQueries();
+      queries.clear();
       setUser(null);
       setToken("");
       setTickets([]);
@@ -232,16 +350,16 @@ export function App() {
       setEvents([]);
       setOperators([]);
       setNotifications([]);
-      setTitle("");
-      setAsset("");
-      setDescription("");
+      reset();
       setComment("");
       setDiagnosis("");
       setStatusFilter("");
       setFrom("");
       setBefore("");
+      setApplied({ status: "", from: "", before: "" });
       setShowBell(false);
       setShowStart(false);
+      setCreateOpen(false);
       setStartNote("");
       setAssigneeChoice("");
       setEmail("");
@@ -253,31 +371,33 @@ export function App() {
       setBusy(false);
     }
   }
-  async function create(e: FormEvent) {
-    e.preventDefault();
-    if (
-      !title.trim() ||
-      Array.from(title).length < 3 ||
-      Array.from(title).length > 150 ||
-      !assetCode.trim() ||
-      Array.from(assetCode).length > 100 ||
-      !description.trim() ||
-      Array.from(description).length < 10 ||
-      Array.from(description).length > 2000
-    ) {
-      setMessage("Check the title, equipment code and description lengths.");
+  async function create(input: TicketInput) {
+    const parsed = createSchema.safeParse(input);
+    if (!parsed.success) {
+      let first = true;
+      for (const issue of parsed.error.issues) {
+        const field = issue.path[0];
+        if (
+          field === "title" ||
+          field === "assetCode" ||
+          field === "description"
+        ) {
+          setError(field, { message: issue.message }, { shouldFocus: first });
+          first = false;
+        }
+      }
       return;
     }
     setBusy(true);
     try {
-      await write("/tickets", "POST", { title, assetCode, description });
-      setTitle("");
-      setAsset("");
-      setDescription("");
+      await write("/tickets", "POST", parsed.data);
+      reset();
       setStatusFilter("");
       setFrom("");
       setBefore("");
+      setApplied({ status: "", from: "", before: "" });
       setTab("PENDING");
+      setCreateOpen(false);
       await refresh(true);
       setMessage("Ticket created.");
     } catch (e) {
@@ -291,6 +411,7 @@ export function App() {
     setBusy(true);
     try {
       const outcome = await write<{ changed?: boolean }>(path, method, body);
+      await queries.invalidateQueries();
       await refresh();
       const updated = await api<Ticket>(`/tickets/${selected.id}`);
       await open(updated);
@@ -381,7 +502,8 @@ export function App() {
           className="p-6"
           onKeyDown={(e) => {
             if (e.key === "Escape") {
-              if (showStart) setShowStart(false);
+              if (createOpen) setCreateOpen(false);
+              else if (showStart) setShowStart(false);
               else setSelected(null);
             }
           }}
@@ -415,7 +537,10 @@ export function App() {
                 setMessage("Start date must not be after end date");
                 return;
               }
-              void refresh().catch((error: Error) => setMessage(error.message));
+              const next = { status: statusFilter, from, before };
+              void refresh(false, next)
+                .then(() => setApplied(next))
+                .catch((error: Error) => setMessage(error.message));
             }}
           >
             <label>
@@ -449,91 +574,165 @@ export function App() {
               />
             </label>
             <button>Apply filters</button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = { status: "", from: "", before: "" };
+                setStatusFilter("");
+                setFrom("");
+                setBefore("");
+                void refresh(false, next)
+                  .then(() => setApplied(next))
+                  .catch((error: Error) => setMessage(error.message));
+              }}
+            >
+              Clear filters
+            </button>
           </form>
-          <div className="mobile-tabs">
-            {Object.entries(labels).map(([s, l]) => (
-              <button
-                key={s}
-                onClick={() => setTab(s)}
-                aria-pressed={tab === s}
-              >
-                {l}
-              </button>
-            ))}
-          </div>
+          {!applied.status && (
+            <div className="mobile-tabs">
+              {Object.entries(labels).map(([s, l]) => (
+                <button
+                  key={s}
+                  onClick={() => setTab(s)}
+                  aria-pressed={tab === s}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+          )}
+          {user.role === "REPORTER" && (
+            <button
+              className="creation-trigger"
+              onClick={() => setCreateOpen(true)}
+            >
+              New ticket
+            </button>
+          )}
           <div className="flex flex-wrap gap-5">
             {user.role === "REPORTER" && (
-              <form onSubmit={(e) => void create(e)}>
+              <form
+                className={`creation-form ${createOpen ? "is-open" : ""}`}
+                role={createOpen ? "dialog" : undefined}
+                aria-label={createOpen ? "New ticket" : undefined}
+                onSubmit={(e) => void handleSubmit(create)(e)}
+                noValidate
+              >
                 <h2>New ticket</h2>
+                <button
+                  className="creation-trigger"
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                >
+                  Close
+                </button>
                 <label>
                   Title
                   <input
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
+                    {...register("title")}
+                    aria-label="Title"
+                    aria-invalid={!!errors.title}
+                    aria-describedby="title-help"
                   />
+                  <small id="title-help">
+                    {errors.title?.message ?? `${titleLength}/150`}
+                  </small>
                 </label>
                 <label>
                   Equipment code
                   <input
-                    required
-                    value={assetCode}
-                    onChange={(e) => setAsset(e.target.value)}
+                    {...register("assetCode")}
+                    aria-label="Equipment code"
+                    aria-invalid={!!errors.assetCode}
+                    aria-describedby="asset-help"
                   />
+                  <small id="asset-help">
+                    {errors.assetCode?.message ?? `${assetLength}/100`}
+                  </small>
                 </label>
                 <label>
                   Description
                   <textarea
-                    required
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
+                    {...register("description")}
+                    aria-label="Description"
+                    aria-invalid={!!errors.description}
+                    aria-describedby="description-help"
                   />
+                  <small id="description-help">
+                    {errors.description?.message ?? `${descriptionLength}/2000`}
+                  </small>
                 </label>
                 <button disabled={busy}>Create ticket</button>
               </form>
             )}
-            {Object.entries(labels).map(([s, label]) => (
-              <section
-                className={`ticket-lane flex-1 min-w-60 bg-slate-100 p-4 ${(statusFilter || tab) === s ? "active" : ""}`}
-                key={s}
-              >
-                <h3>
-                  {label} ({tickets.filter((t) => t.status === s).length})
-                </h3>
-                {tickets
-                  .filter((t) => t.status === s)
-                  .map((t) => (
-                    <button
-                      className="block bg-white p-4 my-3 w-full text-left"
-                      key={t.id}
-                      onClick={() =>
-                        void open(t).catch((e: Error) => setMessage(e.message))
-                      }
-                    >
-                      #{t.id} · {t.title}
-                      <br />
-                      {t.assetCode} ·{" "}
-                      {new Date(t.createdAt).toLocaleDateString()}
-                      {user.role === "OPERATOR" && (
-                        <>
-                          <br />
-                          {t.reporter.displayName}
-                        </>
-                      )}
-                      <br />
-                      {t.assignee?.displayName ?? "Unassigned"}
-                      {t.assignee?.id === user.id ? " (you)" : ""}
-                    </button>
-                  ))}
-                {!tickets.some((t) => t.status === s) && <p>No tickets here</p>}
-              </section>
-            ))}
+            {Object.entries(labels)
+              .filter(([s]) => !applied.status || s === applied.status)
+              .map(([s, label]) => (
+                <section
+                  className={`ticket-lane flex-1 min-w-60 bg-slate-100 p-4 ${(applied.status || tab) === s ? "active" : ""}`}
+                  key={s}
+                >
+                  <h3>
+                    {label} ({tickets.filter((t) => t.status === s).length})
+                  </h3>
+                  {tickets
+                    .filter((t) => t.status === s)
+                    .map((t) => (
+                      <button
+                        className="block bg-white p-4 my-3 w-full text-left"
+                        key={t.id}
+                        onClick={() =>
+                          void open(t).catch((e: Error) =>
+                            setMessage(e.message),
+                          )
+                        }
+                      >
+                        #{t.id} · {t.title}
+                        <br />
+                        {t.assetCode} ·{" "}
+                        {new Date(t.createdAt).toLocaleDateString()}
+                        {user.role === "OPERATOR" && (
+                          <>
+                            <br />
+                            {t.reporter.displayName}
+                          </>
+                        )}
+                        <br />
+                        {t.assignee?.displayName ?? "Unassigned"}
+                        {t.assignee?.id === user.id ? " (you)" : ""}
+                      </button>
+                    ))}
+                  {!tickets.some((t) => t.status === s) && (
+                    <p>No tickets here</p>
+                  )}
+                </section>
+              ))}
           </div>
           {selected && (
             <aside
+              ref={drawer}
               className="fixed inset-y-0 right-0 bg-white p-8 shadow-xl overflow-auto"
               role="dialog"
+              aria-modal="true"
               aria-label="Ticket details"
+              onKeyDown={(event) => {
+                if (event.key !== "Tab") return;
+                const focusable = Array.from(
+                  event.currentTarget.querySelectorAll<HTMLElement>(
+                    'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex="0"]',
+                  ),
+                );
+                const first = focusable[0],
+                  last = focusable.at(-1);
+                if (event.shiftKey && document.activeElement === first) {
+                  event.preventDefault();
+                  last?.focus();
+                } else if (!event.shiftKey && document.activeElement === last) {
+                  event.preventDefault();
+                  first?.focus();
+                }
+              }}
             >
               <button onClick={() => setSelected(null)}>Close</button>
               <h2>
@@ -638,7 +837,14 @@ export function App() {
                   <li key={event.id}>
                     <strong>{event.eventType.replaceAll("_", " ")}</strong> ·{" "}
                     {event.actor.displayName}
-                    <p>{event.comment || event.diagnosis}</p>
+                    {event.comment && <p>{event.comment}</p>}
+                    {event.diagnosis && (
+                      <p className="diagnosis">
+                        <strong>Diagnosis</strong>
+                        <br />
+                        {event.diagnosis}
+                      </p>
+                    )}
                     <p>
                       {new Date(event.occurredAt).toLocaleString()}{" "}
                       {event.previousStatus} {event.newStatus}{" "}

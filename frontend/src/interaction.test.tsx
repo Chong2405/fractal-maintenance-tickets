@@ -51,7 +51,7 @@ it("signs in with session proof and loads the reporter workspace", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   await screen.findByText(/Alex Reed/);
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/tickets"));
-  expect(screen.getByText("New ticket")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "New ticket" })).toBeTruthy();
 });
 
 it("shows a safe error when sign-in fails", async () => {
@@ -80,4 +80,34 @@ it("shows a safe error when sign-in fails", async () => {
   expect(screen.getByRole("status").textContent).toContain(
     "Invalid email or password",
   );
+});
+
+it("validates blank ticket fields without sending a creation request", async () => {
+  const mock = vi.fn(
+    async (input: RequestInfo | URL, options?: RequestInit) => {
+      if (options?.method === "POST") throw new Error("Unexpected write");
+      if (String(input) === "/api/auth/me")
+        return Response.json({
+          id: 1,
+          displayName: "Alex Reed",
+          role: "REPORTER",
+        });
+      if (String(input) === "/api/auth/csrf")
+        return Response.json({ csrfToken: "fixture-proof" });
+      if (String(input) === "/api/tickets") return Response.json([]);
+      return Response.json([]);
+    },
+  );
+  vi.stubGlobal("fetch", mock);
+  render(<App />);
+  await screen.findByRole("button", { name: "Create ticket" });
+  fireEvent.click(screen.getByRole("button", { name: "Create ticket" }));
+  await waitFor(() =>
+    expect(screen.getByLabelText("Title").getAttribute("aria-invalid")).toBe(
+      "true",
+    ),
+  );
+  expect(
+    mock.mock.calls.some(([, options]) => options?.method === "POST"),
+  ).toBe(false);
 });

@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { createServer } from "vite";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const server = await createServer({
   server: { host: "127.0.0.1", port: 5173, strictPort: true },
@@ -16,8 +18,14 @@ try {
   });
   for (const width of [1440, 1280, 768, 390, 360]) {
     const page = await browser.newPage({ viewport: { width, height: 800 } });
+    const reporter = { id: 1, displayName: "Alex Reed", role: "REPORTER" };
+    const operator = { id: 2, displayName: "Jordan Blake", role: "OPERATOR" };
+    let actor = reporter;
+    let ticket;
+    const history = [];
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
+      const method = route.request().method();
       if (url.pathname === "/api/auth/me")
         return route.fulfill({
           status: 401,
@@ -25,22 +33,103 @@ try {
         });
       if (url.pathname === "/api/auth/csrf")
         return route.fulfill({ json: { csrfToken: "browser-fixture" } });
-      if (url.pathname === "/api/auth/login")
-        return route.fulfill({
-          json: { id: 1, displayName: "Alex Reed", role: "REPORTER" },
-        });
-      if (
-        url.pathname === "/api/tickets" ||
-        url.pathname === "/api/notifications"
-      )
+      if (url.pathname === "/api/auth/login") {
+        actor = route.request().postDataJSON().email.startsWith("jordan")
+          ? operator
+          : reporter;
+        return route.fulfill({ json: actor });
+      }
+      if (url.pathname === "/api/auth/logout")
+        return route.fulfill({ status: 204 });
+      if (url.pathname === "/api/operators")
+        return route.fulfill({ json: [operator] });
+      if (url.pathname === "/api/notifications")
         return route.fulfill({ json: [] });
+      if (url.pathname === "/api/tickets" && method === "POST") {
+        ticket = {
+          id: 9,
+          ...route.request().postDataJSON(),
+          status: "PENDING",
+          reporter,
+          assignee: null,
+          createdAt: "2026-12-27T00:00:00.123456Z",
+        };
+        history.push({
+          id: "1",
+          eventType: "CREATED",
+          actor: reporter,
+          occurredAt: ticket.createdAt,
+          comment: null,
+          diagnosis: null,
+        });
+        return route.fulfill({ status: 201, json: ticket });
+      }
+      if (url.pathname === "/api/tickets")
+        return route.fulfill({ json: ticket ? [ticket] : [] });
+      if (url.pathname === "/api/tickets/9")
+        return route.fulfill({ json: ticket });
+      if (url.pathname === "/api/tickets/9/history")
+        return route.fulfill({ json: history });
+      if (url.pathname === "/api/tickets/9/assignee") {
+        ticket.assignee = operator;
+        history.push({
+          id: "2",
+          eventType: "ASSIGNED",
+          actor,
+          occurredAt: ticket.createdAt,
+          comment: null,
+          diagnosis: null,
+        });
+        return route.fulfill({ json: { changed: true, ticket } });
+      }
+      if (url.pathname === "/api/tickets/9/transitions") {
+        const input = route.request().postDataJSON();
+        ticket.status = input.targetStatus;
+        history.push({
+          id: String(history.length + 1),
+          eventType: "STATUS_CHANGED",
+          actor,
+          occurredAt: ticket.createdAt,
+          comment: input.comment ?? null,
+          diagnosis: input.diagnosis ?? null,
+        });
+        return route.fulfill({ json: ticket });
+      }
       return route.fulfill({ status: 404, json: { error: "Route not found" } });
     });
     await page.goto("http://127.0.0.1:5173");
     await page.getByLabel("Email").fill("alex@example.test");
     await page.getByLabel("Password").fill("fixture");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.getByText("New ticket").waitFor();
+    if (width < 1100)
+      await page
+        .getByRole("button", { name: "New ticket", exact: true })
+        .click();
+    await page.getByRole("heading", { name: "New ticket" }).waitFor();
+    await page.getByLabel("Title", { exact: true }).fill("Printer offline");
+    await page.getByLabel("Equipment code").fill("PR-101");
+    await page
+      .getByLabel("Description", { exact: true })
+      .fill("Printer stops during startup.");
+    await page.getByRole("button", { name: "Create ticket" }).click();
+    await page.getByRole("button", { name: /Printer offline/ }).waitFor();
+    await page.getByRole("button", { name: "Sign Out" }).click();
+    await page.getByLabel("Email").fill("jordan@example.test");
+    await page.getByLabel("Password").fill("fixture");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("button", { name: /Printer offline/ }).click();
+    await page.getByLabel("Assign operator").selectOption("2");
+    await page.getByRole("button", { name: "Confirm assignment" }).click();
+    await page.getByRole("button", { name: "Start Work" }).click();
+    await page.getByRole("button", { name: "Confirm start" }).click();
+    await page.getByLabel("Diagnosis").fill("Replaced the power supply");
+    await page.getByRole("button", { name: "Resolve Ticket" }).click();
+    await page.getByText("Replaced the power supply").waitFor();
+    assert.equal(history.length, 4);
+    if (width === 1440 || width === 390)
+      await page.screenshot({
+        path: join(tmpdir(), `fractal-fixture-${width}.png`),
+      });
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth,
     );

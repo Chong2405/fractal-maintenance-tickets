@@ -7,6 +7,63 @@ body {
   color: #172b4d;
   font-family: Inter, "Segoe UI", Arial, sans-serif;
 }
+h1 {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+h2 {
+  font-size: 22px;
+  font-weight: 700;
+  color: #12315b;
+  margin: 12px 0;
+}
+h3 {
+  font-size: 16px;
+  font-weight: 700;
+  color: #12315b;
+  margin: 10px 0;
+}
+aside[role="dialog"] {
+  overflow-wrap: anywhere;
+}
+aside[role="dialog"] > button:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+aside[role="dialog"] ol {
+  border-left: 2px solid #dce3ec;
+  padding-left: 18px;
+}
+aside[role="dialog"] li {
+  padding: 12px;
+  margin: 10px 0;
+  background: #f5f7fa;
+  border-radius: 9px;
+}
+aside[role="dialog"] label {
+  display: block;
+}
+aside[role="dialog"] textarea {
+  min-height: 90px;
+}
+.diagnosis {
+  background: #d4f4e5;
+  color: #096646;
+  border-radius: 8px;
+  padding: 12px;
+  margin: 8px 0;
+}
+.ticket-lane h3 {
+  padding-bottom: 8px;
+  border-bottom: 1px solid #dce3ec;
+}
+.ticket-lane button {
+  border-radius: 11px;
+  box-shadow: 0 2px 4px #12315b08;
+  line-height: 1.6;
+}
 header {
   min-height: 74px;
   color: #12315b;
@@ -51,9 +108,42 @@ form {
 .mobile-tabs {
   display: none;
 }
+.creation-trigger {
+  display: none;
+}
+.creation-form {
+  flex: 0 0 24%;
+  min-width: 282px;
+  align-self: flex-start;
+}
+.creation-form label {
+  display: block;
+}
+.creation-form button[type="submit"],
+.creation-form button:not([type]) {
+  background: #ffb31a;
+  color: #28200b;
+  font-weight: 700;
+}
+@media (max-width: 1099px) {
+  .creation-trigger {
+    display: inline-block;
+  }
+  .creation-form:not(.is-open) {
+    display: none;
+  }
+  .creation-form.is-open {
+    position: fixed;
+    z-index: 20;
+    inset: 8% max(16px, calc((100vw - 468px) / 2));
+    overflow: auto;
+    box-shadow: 0 0 0 100vmax #0b22445c;
+  }
+}
 aside[role="dialog"] {
   z-index: 10;
   width: min(570px, 100vw);
+  box-shadow: 0 0 0 100vmax #0b22445c;
 }
 :focus-visible {
   outline: 3px solid #4277ec;
