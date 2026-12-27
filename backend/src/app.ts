@@ -29,6 +29,13 @@ export function createApp(auth?: AuthOptions) {
     const service = authService(auth.dependencies);
     if (auth.ticketDatabase) {
       app.get(
+        "/api/notifications",
+        noStore,
+        auth.session,
+        requireAuthentication(service),
+        ticketControllers(ticketService(auth.ticketDatabase)).notifications,
+      );
+      app.get(
         "/api/operators",
         noStore,
         auth.session,

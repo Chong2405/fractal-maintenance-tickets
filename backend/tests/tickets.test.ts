@@ -551,3 +551,96 @@ it("maps assignment procedure failures and never retries after a failed committe
     .expect(404);
   expect(execute.mock.lastCall?.[1]).toEqual([2, 2147483647, 2147483647]);
 });
+
+it("transitions with the authenticated operator and reads committed state", async () => {
+  const { f, execute, active } = await fixture(operatorEmail);
+  execute
+    .mockResolvedValueOnce([[[{ ticket_id: 9 }], { fieldCount: 0 }], []])
+    .mockResolvedValueOnce([
+      [
+        {
+          ...row,
+          status: "IN_PROGRESS",
+          assignee_id: 2,
+          assignee_name: "Operator",
+        },
+      ],
+      [],
+    ]);
+  await request(f.app)
+    .post("/api/tickets/9/transitions")
+    .set("Cookie", active.cookie)
+    .set("X-CSRF-Token", active.token)
+    .send({ targetStatus: "IN_PROGRESS", comment: "Started" })
+    .expect(200);
+  expect(execute.mock.calls[0]).toEqual([
+    "CALL sp_transition_ticket(?, ?, ?, ?, ?)",
+    [2, 9, "IN_PROGRESS", "Started", null],
+  ]);
+});
+
+it("validates transition bodies and requires authorization and proof", async () => {
+  const { f, execute, active } = await fixture(operatorEmail);
+  for (const body of [
+    { targetStatus: "PENDING" },
+    { targetStatus: "RESOLVED", diagnosis: " " },
+    { targetStatus: "IN_PROGRESS", diagnosis: "wrong" },
+    {
+      targetStatus: "RESOLVED",
+      diagnosis: "valid diagnosis",
+      comment: "wrong",
+    },
+  ]) {
+    await request(f.app)
+      .post("/api/tickets/9/transitions")
+      .set("Cookie", active.cookie)
+      .set("X-CSRF-Token", active.token)
+      .send(body)
+      .expect(422);
+  }
+  await request(f.app)
+    .post("/api/tickets/9/transitions")
+    .set("Cookie", active.cookie)
+    .send({ targetStatus: "IN_PROGRESS" })
+    .expect(403);
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it("protects history and issues a scoped comment procedure without retry", async () => {
+  const { f, execute, active } = await fixture();
+  execute.mockResolvedValueOnce([[], []]);
+  await request(f.app)
+    .get("/api/tickets/9/history")
+    .set("Cookie", active.cookie)
+    .expect(404, { error: "Ticket not found" });
+  execute
+    .mockResolvedValueOnce([
+      [[{ history_id: "9007199254740993" }], { fieldCount: 0 }],
+      [],
+    ])
+    .mockResolvedValueOnce([[], []]);
+  await request(f.app)
+    .post("/api/tickets/9/comments")
+    .set("Cookie", active.cookie)
+    .set("X-CSRF-Token", active.token)
+    .send({ comment: "Confirmed" })
+    .expect(500, { error: "Internal server error" });
+  expect(execute.mock.calls[1]).toEqual([
+    "CALL sp_add_ticket_comment(?, ?, ?)",
+    [1, 9, "Confirmed"],
+  ]);
+  expect(execute).toHaveBeenCalledTimes(3);
+});
+
+it.each([undefined, operatorEmail])(
+  "returns scoped notifications at the documented path",
+  async (email) => {
+    const { f, execute, active } = await fixture(email);
+    execute.mockResolvedValueOnce([[], []]);
+    await request(f.app)
+      .get("/api/notifications")
+      .set("Cookie", active.cookie)
+      .expect(200, []);
+    expect(execute.mock.calls[0]?.[0]).toContain("LIMIT 20");
+  },
+);

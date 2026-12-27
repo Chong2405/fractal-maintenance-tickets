@@ -20,6 +20,14 @@ export function ticketRouter(
     controller.assign,
   );
   router.get("/", authenticated, controller.list);
+  router.post(
+    "/:ticketId/transitions",
+    authenticated,
+    requireRole("OPERATOR"),
+    controller.changeStatus,
+  );
+  router.get("/:ticketId/history", authenticated, controller.history);
+  router.post("/:ticketId/comments", authenticated, controller.addComment);
   router.get("/:ticketId", authenticated, controller.detail);
   return router;
 }

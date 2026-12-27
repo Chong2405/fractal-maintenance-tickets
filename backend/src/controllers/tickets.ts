@@ -34,6 +34,22 @@ const query = z.strictObject({
 const assignment = z.strictObject({
   operatorId: z.int().min(1).max(2147483647),
 });
+const transition = z.discriminatedUnion("targetStatus", [
+  z.strictObject({
+    targetStatus: z.literal("IN_PROGRESS"),
+    comment: text(1, 1000).optional(),
+  }),
+  z.strictObject({
+    targetStatus: z.literal("RESOLVED"),
+    diagnosis: text(5, 2000),
+  }),
+]);
+const comment = z.strictObject({ comment: text(1, 1000) });
+function ticketId(value: unknown) {
+  const result = identifier.safeParse(value);
+  if (!result.success) throw new HttpError(400, "Invalid ticket ID");
+  return result.data;
+}
 
 // Normalize only for comparison. Date would lose microseconds.
 function sortable(utc: string) {
@@ -80,5 +96,46 @@ export function ticketControllers(service: ReturnType<typeof ticketService>) {
       await service.assign(res.locals.user!, id.data, fields.data.operatorId),
     );
   };
-  return { create, detail, list, operators, assign };
+  const history: RequestHandler = async (req, res) => {
+    res.json(
+      await service.history(res.locals.user!, ticketId(req.params.ticketId)),
+    );
+  };
+  const changeStatus: RequestHandler = async (req, res) => {
+    const id = ticketId(req.params.ticketId);
+    const parsed = transition.safeParse(req.body);
+    if (!parsed.success) throw new HttpError(422, "Invalid request");
+    const input =
+      parsed.data.targetStatus === "IN_PROGRESS"
+        ? {
+            targetStatus: "IN_PROGRESS" as const,
+            ...(parsed.data.comment !== undefined
+              ? { comment: parsed.data.comment }
+              : {}),
+          }
+        : parsed.data;
+    res.json(await service.transition(res.locals.user!, id, input));
+  };
+  const addComment: RequestHandler = async (req, res) => {
+    const id = ticketId(req.params.ticketId);
+    const parsed = comment.safeParse(req.body);
+    if (!parsed.success) throw new HttpError(422, "Invalid request");
+    res
+      .status(201)
+      .json(await service.comment(res.locals.user!, id, parsed.data.comment));
+  };
+  const notifications: RequestHandler = async (_req, res) => {
+    res.json(await service.notifications(res.locals.user!));
+  };
+  return {
+    create,
+    detail,
+    list,
+    operators,
+    assign,
+    history,
+    changeStatus,
+    addComment,
+    notifications,
+  };
 }
