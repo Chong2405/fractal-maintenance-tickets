@@ -34,6 +34,13 @@ type Event = {
   diagnosis: string | null;
 };
 type TicketInput = { title: string; assetCode: string; description: string };
+class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
 function bounded(min: number, max: number) {
   return z
     .string()
@@ -153,7 +160,7 @@ function Workspace() {
         setMessage("Your session has expired. Please sign in again.");
         throw new Error("Your session has expired. Please sign in again.");
       }
-      throw new Error(error.error);
+      throw new ApiError(response.status, error.error);
     }
     return response.status === 204
       ? (undefined as T)
@@ -401,7 +408,16 @@ function Workspace() {
       await refresh(true);
       setMessage("Ticket created.");
     } catch (e) {
-      setMessage((e as Error).message);
+      if (e instanceof TypeError) {
+        try {
+          await refresh();
+        } catch {
+          /* Keep the draft for manual recovery. */
+        }
+        setMessage(
+          "The result is uncertain. Check the ticket list before submitting again.",
+        );
+      } else setMessage((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -426,6 +442,19 @@ function Workspace() {
       );
     } catch (e) {
       setMessage((e as Error).message);
+      if (
+        (e instanceof ApiError && (e.status === 403 || e.status === 409)) ||
+        e instanceof TypeError
+      ) {
+        try {
+          await queries.invalidateQueries();
+          await refresh();
+          const updated = await api<Ticket>(`/tickets/${selected.id}`);
+          await open(updated);
+        } catch {
+          /* Preserve the draft and report the original error. */
+        }
+      }
     } finally {
       setBusy(false);
     }
