@@ -44,7 +44,15 @@ try {
       if (url.pathname === "/api/operators")
         return route.fulfill({ json: [operator] });
       if (url.pathname === "/api/notifications")
-        return route.fulfill({ json: [] });
+        return route.fulfill({
+          json:
+            actor.role === "REPORTER"
+              ? history
+                  .filter((event) => event.eventType === "STATUS_CHANGED")
+                  .map((event) => ({ ...event, ticketId: 9 }))
+                  .reverse()
+              : [],
+        });
       if (url.pathname === "/api/tickets" && method === "POST") {
         ticket = {
           id: 9,
@@ -70,6 +78,19 @@ try {
         return route.fulfill({ json: ticket });
       if (url.pathname === "/api/tickets/9/history")
         return route.fulfill({ json: history });
+      if (url.pathname === "/api/tickets/9/comments") {
+        const event = {
+          id: String(history.length + 1),
+          ticketId: 9,
+          eventType: "COMMENTED",
+          actor,
+          occurredAt: ticket.createdAt,
+          comment: route.request().postDataJSON().comment,
+          diagnosis: null,
+        };
+        history.push(event);
+        return route.fulfill({ status: 201, json: event });
+      }
       if (url.pathname === "/api/tickets/9/assignee") {
         ticket.assignee = operator;
         history.push({
@@ -149,6 +170,22 @@ try {
       await page.evaluate(() => document.activeElement?.textContent?.trim()),
       "Tickets",
     );
+    await page.getByRole("button", { name: "Sign Out" }).click();
+    await page.getByLabel("Email").fill("alex@example.test");
+    await page.getByLabel("Password").fill("fixture");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("button", { name: /Notifications/ }).click();
+    await page
+      .getByRole("button", { name: /STATUS CHANGED/ })
+      .first()
+      .click();
+    await page.getByText("Replaced the power supply").waitFor();
+    await page
+      .getByLabel("Comment", { exact: true })
+      .fill("Confirmed after repair.");
+    await page.getByRole("button", { name: "Add comment" }).click();
+    await page.getByText("Confirmed after repair.").waitFor();
+    assert.equal(history.length, 5);
     console.log(`Browser fixture passed at ${width}px`);
     await page.close();
   }
