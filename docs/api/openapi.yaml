@@ -1,0 +1,825 @@
+openapi: 3.1.0
+info:
+  title: Maintenance Ticket Management API
+  version: 0.1.0
+  description: |
+    Approved API contract. The server entry point registers health and the four
+    authentication operations. Authentication integration verification is pending.
+    Use express-session and express-mysql-session with MySQL persistence.
+    Reuse the application's mysql2 pool where supported by compatible versions.
+    Store only Argon2id password hashes. Keep authentication tokens out of localStorage.
+    Enforce expiration on the server at 30 minutes of inactivity or 8 hours
+    from successful login, whichever comes first. Activity resets only the
+    idle deadline. The absolute deadline never moves. Expiration requires sign-in again.
+    Use same-origin JSON and server-side sessions. Protected operations use the
+    authenticated session for identity and permissions. All writes require the
+    session cookie and X-CSRF-Token, including login with its anonymous session.
+    Reject undeclared body fields. Return controlled errors without internal details.
+    Commit ticket changes and their history together. Failed requests contribute
+    no ticket changes, history entries or success notifications.
+servers:
+  - url: /api
+    description: Same origin as the web application
+security:
+  - sessionCookie: []
+tags:
+  - name: Health
+  - name: Authentication
+  - name: Operators
+  - name: Tickets
+  - name: Notifications
+paths:
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Check the running Express process
+      description: Existing public endpoint. Reports process health only.
+      security: []
+      responses:
+        '200':
+          description: Process is running.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: {type: string, const: ok}
+              example: {status: ok}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /auth/csrf:
+    get:
+      tags: [Authentication]
+      operationId: getCsrfToken
+      summary: Obtain CSRF proof before login or for the current session
+      description: |
+        Reuse the current session or establish an anonymous one. Bind the token
+        to that session and keep it in client memory. Fetch again after login.
+      security: []
+      responses:
+        '200':
+          description: CSRF token for the current browser session.
+          headers:
+            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [csrfToken]
+                properties:
+                  csrfToken: {type: string, minLength: 1}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /auth/login:
+    post:
+      tags: [Authentication]
+      operationId: login
+      summary: Sign in as a reporter or operator
+      description: |
+        Use the cookie and proof from GET /auth/csrf. Missing or invalid proof
+        returns 403. With valid proof, a valid authenticated session returns
+        409 even when the submitted credentials are for the current user.
+        Sign out before signing in again. The conflict preserves the identity,
+        session identifier and CSRF token.
+        For anonymous sign-in, both roles use email and password. Verify the
+        Argon2id hash. On success regenerate the session, invalidate the old
+        identifier and proof, issue a fresh sid cookie and start both deadlines.
+        Fetch new proof from GET /auth/csrf before the next write.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+                password: {type: string, format: password, minLength: 1, writeOnly: true}
+      responses:
+        '200':
+          description: Signed-in user.
+          headers:
+            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401':
+          description: Invalid credentials. Use the same message for unknown email and wrong password.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {error: Invalid email or password}
+        '403': {$ref: '#/components/responses/InvalidCsrf'}
+        '409':
+          description: |
+            The session is already authenticated and CSRF proof is valid.
+            Applies to the same or a different account. Sign out before signing
+            in again. The original identity, session identifier and CSRF token
+            remain unchanged.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {error: Sign out before signing in again}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /auth/me:
+    get:
+      tags: [Authentication]
+      operationId: getCurrentUser
+      summary: Get the signed-in reporter or operator
+      description: Restore identity on reload only while the server session is valid under both deadlines.
+      responses:
+        '200':
+          description: User identified by the active session.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      operationId: logout
+      summary: Invalidate the authenticated session for either role
+      description: Immediately invalidate the server session and expire its cookie. Subsequent reuse returns 401 on protected operations.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '204':
+          description: Session invalidated. Discard local CSRF proof and private cached data.
+          headers:
+            Set-Cookie:
+              description: Clear the same cookie with Max-Age=0 and matching scope.
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/InvalidCsrf'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /operators:
+    get:
+      tags: [Operators]
+      operationId: listOperators
+      summary: List assignment candidates for an operator
+      description: OPERATOR only. Include the caller and every other existing operator.
+      responses:
+        '200':
+          description: Eligible operators ordered by display name then ID.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Operator'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /tickets:
+    get:
+      tags: [Tickets]
+      operationId: listTickets
+      summary: List accessible tickets, optionally filtered by status and creation time
+      description: |
+        REPORTER sees own tickets. OPERATOR sees all. Apply all supplied filters
+        together. Omit a bound to leave it open and omit all filters to clear.
+        Convert the viewer's local calendar midnights to UTC independently before
+        sending. Reject invalid dates, repeated filters and from >= before with 400.
+      parameters:
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/Status'}
+        - name: createdFrom
+          in: query
+          description: Inclusive UTC instant at local midnight on the first selected date.
+          schema: {$ref: '#/components/schemas/UtcInstant'}
+          example: '2026-03-08T05:00:00Z'
+        - name: createdBefore
+          in: query
+          description: Exclusive UTC instant at local midnight after the last selected date.
+          schema: {$ref: '#/components/schemas/UtcInstant'}
+          example: '2026-03-09T04:00:00Z'
+      responses:
+        '200':
+          description: All matches by createdAt descending then id descending. Empty array if none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Ticket'}
+              example: []
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    post:
+      tags: [Tickets]
+      operationId: createTicket
+      summary: Create a maintenance ticket as a reporter
+      description: |
+        REPORTER only. Generate the ID and UTC timestamp. Use the session reporter
+        as owner and actor. Atomically create an unassigned PENDING ticket and its
+        CREATED event with newStatus PENDING. Roll back both on failure.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateTicket'}
+            example:
+              title: Cash dispenser offline
+              assetCode: ATM-0451
+              description: The screen stopped responding after startup.
+      responses:
+        '201':
+          description: Ticket and initial history event committed.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Ticket'}
+                  - properties:
+                      status: {const: PENDING}
+                      assignee: {type: 'null'}
+              example:
+                id: 1042
+                title: Cash dispenser offline
+                assetCode: ATM-0451
+                description: The screen stopped responding after startup.
+                status: PENDING
+                reporter: {id: 7, displayName: Alex Reed, role: REPORTER}
+                assignee: null
+                createdAt: '2026-12-26T14:00:00.123456Z'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /tickets/{ticketId}:
+    parameters:
+      - {$ref: '#/components/parameters/TicketId'}
+    get:
+      tags: [Tickets]
+      operationId: getTicket
+      summary: Read a ticket as its reporter or any operator
+      responses:
+        '200':
+          description: Current ticket, including its current assignee. Read the resolution diagnosis from history.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ticket'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/TicketNotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /tickets/{ticketId}/assignee:
+    parameters:
+      - {$ref: '#/components/parameters/TicketId'}
+    put:
+      tags: [Tickets]
+      operationId: setAssignee
+      summary: Assign or reassign an open ticket as an operator
+      description: |
+        OPERATOR only. Lock the ticket and check PENDING or IN_PROGRESS and
+        that the target is an existing OPERATOR. Self-assignment is allowed.
+        Only then check for a duplicate. If unchanged, return changed=false
+        without writes or notifications. Otherwise commit the assignee change
+        and ASSIGNED or REASSIGNED event together, preserving status. Record
+        the session actor and new assignee, plus the prior assignee on reassignment.
+        Transition authority transfers immediately. RESOLVED freezes assignment.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [operatorId]
+              properties:
+                operatorId: {$ref: '#/components/schemas/Id'}
+            example: {operatorId: 12}
+      responses:
+        '200':
+          description: Current ticket plus a flag indicating whether assignment changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [changed, ticket]
+                properties:
+                  changed: {type: boolean}
+                  ticket:
+                    allOf:
+                      - {$ref: '#/components/schemas/Ticket'}
+                      - properties:
+                          status: {enum: [PENDING, IN_PROGRESS]}
+                          assignee: {$ref: '#/components/schemas/Operator'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/TicketNotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /tickets/{ticketId}/transitions:
+    parameters:
+      - {$ref: '#/components/parameters/TicketId'}
+    post:
+      tags: [Tickets]
+      operationId: transitionTicket
+      summary: Start work or resolve as the current assigned operator
+      description: |
+        Call the MySQL stored procedure with the session actor. Under the ticket
+        lock, verify existence, current assignment, source status and input.
+        Allow only PENDING to IN_PROGRESS or IN_PROGRESS to RESOLVED.
+        Preserve the assignee. Commit status and one STATUS_CHANGED event
+        together, including both statuses and any start comment or required
+        resolution diagnosis. A failed history insert rolls back the change.
+        A different assignee gives 403. No assignee, a disallowed pair, an
+        already resolved ticket or a competing state conflict gives 409.
+        An unsupported target or invalid field combination gives 422.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - {$ref: '#/components/schemas/StartWork'}
+                - {$ref: '#/components/schemas/ResolveTicket'}
+            examples:
+              start:
+                value: {targetStatus: IN_PROGRESS, comment: Inspecting the terminal.}
+              resolve:
+                value: {targetStatus: RESOLVED, diagnosis: Replaced the failed power supply.}
+      responses:
+        '200':
+          description: Updated ticket after the transition commits.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Ticket'}
+                  - properties:
+                      status: {enum: [IN_PROGRESS, RESOLVED]}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/TicketNotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /tickets/{ticketId}/history:
+    parameters:
+      - {$ref: '#/components/parameters/TicketId'}
+    get:
+      tags: [Tickets]
+      operationId: getTicketHistory
+      summary: Read append-only history as the ticket reporter or any operator
+      description: Return committed events ordered by occurredAt ascending then numeric event ID ascending.
+      responses:
+        '200':
+          description: Complete chronological history beginning with CREATED.
+          content:
+            application/json:
+              schema:
+                type: array
+                minItems: 1
+                items: {$ref: '#/components/schemas/HistoryEvent'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/TicketNotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /tickets/{ticketId}/comments:
+    parameters:
+      - {$ref: '#/components/parameters/TicketId'}
+    post:
+      tags: [Tickets]
+      operationId: addTicketComment
+      summary: Append a standalone comment in any status
+      description: The owning reporter or any operator may add a COMMENTED event even after resolution. Preserve status and assignment.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [comment]
+              properties:
+                comment: {$ref: '#/components/schemas/Comment'}
+            example: {comment: Confirmed the screen is working again.}
+      responses:
+        '201':
+          description: Committed comment event attributed to the session actor.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/HistoryEvent'}
+                  - properties:
+                      eventType: {const: COMMENTED}
+              example:
+                id: '9007199254740993'
+                ticketId: 1042
+                actor: {id: 7, displayName: Alex Reed, role: REPORTER}
+                eventType: COMMENTED
+                previousStatus: null
+                newStatus: null
+                previousAssignee: null
+                newAssignee: null
+                comment: Confirmed the screen is working again.
+                diagnosis: null
+                occurredAt: '2026-12-26T15:05:01.000012Z'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/InvalidCsrf'}
+        '404': {$ref: '#/components/responses/TicketNotFound'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: Get recent bell entries from committed history
+      description: |
+        Filter by current ticket visibility and session user before taking the
+        latest 20 events by occurredAt descending then numeric ID descending.
+        REPORTER receives STATUS_CHANGED on own tickets. OPERATOR receives
+        ASSIGNED and REASSIGNED when named as new assignee in that event.
+        Exclude the actor's own events. Deduplicate by history ID.
+      responses:
+        '200':
+          description: Relevant history events, or an empty array. No stored read state.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 20
+                items:
+                  allOf:
+                    - {$ref: '#/components/schemas/HistoryEvent'}
+                    - properties:
+                        eventType: {enum: [STATUS_CHANGED, ASSIGNED, REASSIGNED]}
+              example:
+                - id: '9007199254740992'
+                  ticketId: 1042
+                  actor: {id: 12, displayName: Sam Lee, role: OPERATOR}
+                  eventType: STATUS_CHANGED
+                  previousStatus: IN_PROGRESS
+                  newStatus: RESOLVED
+                  previousAssignee: null
+                  newAssignee: null
+                  comment: null
+                  diagnosis: Replaced the failed power supply.
+                  occurredAt: '2026-12-26T15:03:00.000123Z'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/InternalError'}
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: sid
+      description: |
+        Opaque HttpOnly cookie for a MySQL-backed server session. Login uses
+        an anonymous session. Other protected operations require authentication.
+        A missing, expired or invalidated authenticated session returns 401.
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Session-bound proof from GET /auth/csrf. Required alongside the cookie on every POST and PUT.
+  headers:
+    SessionCookie:
+      description: Set sid when establishing or rotating the session. Use Path=/, HttpOnly, SameSite=Lax and Secure over HTTPS.
+      schema: {type: string}
+    NoStore:
+      description: Prevent storage of session-specific responses.
+      schema: {type: string, const: no-store}
+  parameters:
+    TicketId:
+      name: ticketId
+      in: path
+      required: true
+      description: Positive ticket identifier. Invalid syntax or range returns 400.
+      schema: {$ref: '#/components/schemas/Id'}
+  responses:
+    BadRequest:
+      description: Malformed JSON, invalid path identifier or invalid query, including reversed or empty time ranges.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          examples:
+            malformed:
+              value: {error: Malformed JSON}
+            range:
+              value: {error: createdFrom must precede createdBefore}
+    Unauthorized:
+      description: |
+        Missing, expired or invalidated authenticated session. Return 401 before
+        checking permissions or write proof. Clear identity, private client data
+        and CSRF proof and return to sign-in. For a previously authenticated
+        view show "Your session has expired. Please sign in again."
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: Authentication required}
+    InvalidCsrf:
+      description: Missing or invalid CSRF proof, including a missing anonymous cookie at login.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: Invalid CSRF token}
+    Forbidden:
+      description: Insufficient role, a different current assignee or invalid CSRF proof on a write.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          examples:
+            denied:
+              value: {error: Access denied}
+            csrf:
+              value: {error: Invalid CSRF token}
+    TicketNotFound:
+      description: Missing ticket or a reporter requesting another reporter's ticket. Use an identical response.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: Ticket not found}
+    Conflict:
+      description: The current ticket state prevents the write. Reload the ticket and history before another attempt.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          examples:
+            resolved:
+              value: {error: Ticket is already resolved}
+            unassigned:
+              value: {error: Assign an operator before starting work}
+            transition:
+              value: {error: Invalid status transition}
+            concurrent:
+              value: {error: Ticket changed during the operation}
+    ValidationError:
+      description: |
+        Well-formed JSON fails body validation. Includes missing or unexpected
+        fields, types, whitespace-only text, length, unsupported targets and
+        unknown or ineligible assignment candidates.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          examples:
+            diagnosis:
+              value: {error: Diagnosis must contain 5 to 2000 characters and cannot be blank}
+            operator:
+              value: {error: Select an existing operator}
+    InternalError:
+      description: Unexpected server or persistence failure. Roll back any open transaction and return a generic message.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: Internal server error}
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          minLength: 1
+          description: Safe English message without submitted values, internal errors, secrets or stack traces.
+    Id:
+      type: integer
+      minimum: 1
+      maximum: 2147483647
+    HistoryId:
+      type: string
+      pattern: '^[1-9][0-9]{0,18}$'
+      description: Positive signed MySQL BIGINT up to 9223372036854775807, encoded as a decimal string throughout.
+      examples: ['9007199254740993']
+    UtcInstant:
+      type: string
+      format: date-time
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$'
+      description: Valid UTC instant with a trailing Z. Preserve MySQL DATETIME(6) precision.
+      examples: ['2026-12-26T15:03:00.000123Z']
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, displayName, role]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        displayName: {type: string, minLength: 1, maxLength: 120, pattern: '\S'}
+        role: {type: string, enum: [REPORTER, OPERATOR]}
+      examples:
+        - {id: 7, displayName: Alex Reed, role: REPORTER}
+    Operator:
+      allOf:
+        - {$ref: '#/components/schemas/User'}
+        - properties:
+            role: {const: OPERATOR}
+    Reporter:
+      allOf:
+        - {$ref: '#/components/schemas/User'}
+        - properties:
+            role: {const: REPORTER}
+    Status:
+      type: string
+      enum: [PENDING, IN_PROGRESS, RESOLVED]
+    Title:
+      type: string
+      minLength: 3
+      maxLength: 150
+      pattern: '\S'
+    AssetCode:
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: '\S'
+    Description:
+      type: string
+      minLength: 10
+      maxLength: 2000
+      pattern: '\S'
+    Comment:
+      type: string
+      minLength: 1
+      maxLength: 1000
+      pattern: '\S'
+    Diagnosis:
+      type: string
+      minLength: 5
+      maxLength: 2000
+      pattern: '\S'
+    CreateTicket:
+      type: object
+      additionalProperties: false
+      required: [title, assetCode, description]
+      properties:
+        title: {$ref: '#/components/schemas/Title'}
+        assetCode: {$ref: '#/components/schemas/AssetCode'}
+        description: {$ref: '#/components/schemas/Description'}
+    Ticket:
+      type: object
+      additionalProperties: false
+      required: [id, title, assetCode, description, reporter, assignee, status, createdAt]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        title: {$ref: '#/components/schemas/Title'}
+        assetCode: {$ref: '#/components/schemas/AssetCode'}
+        description: {$ref: '#/components/schemas/Description'}
+        reporter: {$ref: '#/components/schemas/Reporter'}
+        assignee:
+          oneOf:
+            - {$ref: '#/components/schemas/Operator'}
+            - {type: 'null'}
+        status: {$ref: '#/components/schemas/Status'}
+        createdAt: {$ref: '#/components/schemas/UtcInstant'}
+      if:
+        properties:
+          status: {enum: [IN_PROGRESS, RESOLVED]}
+      then:
+        properties:
+          assignee: {$ref: '#/components/schemas/Operator'}
+    StartWork:
+      type: object
+      additionalProperties: false
+      required: [targetStatus]
+      properties:
+        targetStatus: {type: string, const: IN_PROGRESS}
+        comment: {$ref: '#/components/schemas/Comment'}
+    ResolveTicket:
+      type: object
+      additionalProperties: false
+      required: [targetStatus, diagnosis]
+      properties:
+        targetStatus: {type: string, const: RESOLVED}
+        diagnosis: {$ref: '#/components/schemas/Diagnosis'}
+    HistoryEvent:
+      type: object
+      additionalProperties: false
+      description: |
+        One committed ticket_history row. Actor is the authenticated user at
+        write time. Assignee references describe that event, irrespective of
+        later changes. Unused fields are explicitly null.
+      required:
+        - id
+        - ticketId
+        - actor
+        - eventType
+        - previousStatus
+        - newStatus
+        - previousAssignee
+        - newAssignee
+        - comment
+        - diagnosis
+        - occurredAt
+      properties:
+        id: {$ref: '#/components/schemas/HistoryId'}
+        ticketId: {$ref: '#/components/schemas/Id'}
+        actor: {$ref: '#/components/schemas/User'}
+        eventType:
+          type: string
+          enum: [CREATED, ASSIGNED, REASSIGNED, STATUS_CHANGED, COMMENTED]
+        previousStatus:
+          oneOf:
+            - {$ref: '#/components/schemas/Status'}
+            - {type: 'null'}
+        newStatus:
+          oneOf:
+            - {$ref: '#/components/schemas/Status'}
+            - {type: 'null'}
+        previousAssignee:
+          oneOf:
+            - {$ref: '#/components/schemas/Operator'}
+            - {type: 'null'}
+        newAssignee:
+          oneOf:
+            - {$ref: '#/components/schemas/Operator'}
+            - {type: 'null'}
+        comment:
+          oneOf:
+            - {$ref: '#/components/schemas/Comment'}
+            - {type: 'null'}
+        diagnosis:
+          oneOf:
+            - {$ref: '#/components/schemas/Diagnosis'}
+            - {type: 'null'}
+        occurredAt: {$ref: '#/components/schemas/UtcInstant'}
+      oneOf:
+        - title: Creation
+          properties:
+            eventType: {const: CREATED}
+            actor: {$ref: '#/components/schemas/Reporter'}
+            previousStatus: {type: 'null'}
+            newStatus: {const: PENDING}
+            previousAssignee: {type: 'null'}
+            newAssignee: {type: 'null'}
+            comment: {type: 'null'}
+            diagnosis: {type: 'null'}
+        - title: Assignment or reassignment
+          description: For REASSIGNED the previous and new operator IDs must differ.
+          properties:
+            eventType: {enum: [ASSIGNED, REASSIGNED]}
+            actor: {$ref: '#/components/schemas/Operator'}
+            previousStatus: {type: 'null'}
+            newStatus: {type: 'null'}
+            newAssignee: {$ref: '#/components/schemas/Operator'}
+            comment: {type: 'null'}
+            diagnosis: {type: 'null'}
+          if:
+            properties:
+              eventType: {const: ASSIGNED}
+          then:
+            properties:
+              previousAssignee: {type: 'null'}
+          else:
+            properties:
+              previousAssignee: {$ref: '#/components/schemas/Operator'}
+        - title: Start or resolution
+          properties:
+            eventType: {const: STATUS_CHANGED}
+            actor: {$ref: '#/components/schemas/Operator'}
+            previousAssignee: {type: 'null'}
+            newAssignee: {type: 'null'}
+          oneOf:
+            - properties:
+                previousStatus: {const: PENDING}
+                newStatus: {const: IN_PROGRESS}
+                diagnosis: {type: 'null'}
+            - properties:
+                previousStatus: {const: IN_PROGRESS}
+                newStatus: {const: RESOLVED}
+                comment: {type: 'null'}
+                diagnosis: {$ref: '#/components/schemas/Diagnosis'}
+        - title: Standalone comment
+          properties:
+            eventType: {const: COMMENTED}
+            previousStatus: {type: 'null'}
+            newStatus: {type: 'null'}
+            previousAssignee: {type: 'null'}
+            newAssignee: {type: 'null'}
+            comment: {$ref: '#/components/schemas/Comment'}
+            diagnosis: {type: 'null'}

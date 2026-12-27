@@ -1,0 +1,84 @@
+---
+title: Maintenance tickets  ·  MySQL 8.4 model (InnoDB)
+config:
+  theme: base
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  themeVariables:
+    fontSize: "16px"
+    primaryColor: "#e6f0ff"
+    primaryTextColor: "#142d4e"
+    primaryBorderColor: "#567494"
+    lineColor: "#334e69"
+    textColor: "#17253a"
+    edgeLabelBackground: "#ffffff"
+    attributeBackgroundColorOdd: "#ffffff"
+    attributeBackgroundColorEven: "#f4f7fb"
+  themeCSS: |
+    text, .nodeLabel, .edgeLabel { font-family: "Segoe UI", Arial, sans-serif; }
+    .erDiagramTitleText { font-size: 24px; font-weight: 700; }
+    .edgeLabel p, .edgeLabel span { background-color: #ffffff; }
+    .node .label.name, .node .label.name span { font-weight: 700; }
+    .node[id*="sessions"] .label-container { fill: #f1f5f9 !important; }
+    .node[id*="ticket_history"] .label-container { fill: #dff5ea !important; }
+    .relationshipLine { stroke-width: 1.8px; }
+  er:
+    diagramPadding: 20
+    nodeSpacing: 42
+    rankSpacing: 166
+    entityPadding: 10
+---
+erDiagram
+    direction TB
+    %% InnoDB. Business fields are required unless marked NULL.
+    %% All foreign keys refer to the target table's id. Restrict parent deletion.
+    %% Proposed ticket indexes: (reporter_id, created_at), (assignee_id, created_at),
+    %% (status, created_at), (created_at). History: (ticket_id, occurred_at, id).
+    %% Use the ticket status domain for both history status fields.
+    %% CREATED sets new_status to PENDING. Each STATUS_CHANGED records both statuses.
+    %% ASSIGNED and REASSIGNED capture the new operator. REASSIGNED also records the old one.
+    %% COMMENTED requires comment_text. Reject blank text and fields unrelated to the event.
+    %% sessions uses InnoDB, utf8mb4 with utf8mb4_bin collation, and a secondary
+    %% idx_sessions_expires index on expires. Its schema is installed explicitly.
+    users {
+        INT id PK
+        VARCHAR(120) display_name
+        VARCHAR(254) email UK "Login"
+        VARCHAR(255) password_hash "Argon2id"
+        ENUM role "REPORTER or OPERATOR"
+        DATETIME(6) created_at "UTC"
+    }
+    tickets {
+        INT id PK
+        INT reporter_id FK "Required"
+        INT assignee_id FK "NULL only while Pending"
+        VARCHAR(150) title "3-150 characters"
+        VARCHAR(100) asset_code "1-100 characters"
+        VARCHAR(2000) description "10-2000 characters"
+        ENUM status "PENDING, IN_PROGRESS, RESOLVED"
+        DATETIME(6) created_at "UTC"
+    }
+    ticket_history {
+        BIGINT id PK "Append only"
+        INT ticket_id FK "Required, restrict deletion"
+        INT actor_id FK "Authenticated user"
+        ENUM event_type "CREATED, ASSIGNED, REASSIGNED, STATUS_CHANGED, COMMENTED"
+        ENUM previous_status "NULL except on transition"
+        ENUM new_status "NULL except on creation or transition"
+        INT previous_assignee_id FK "NULL except on reassignment"
+        INT new_assignee_id FK "NULL except on assignment or reassignment"
+        VARCHAR(1000) comment_text "NULL or 1-1000 chars, comment or start"
+        VARCHAR(2000) diagnosis "NULL except on resolution, 5-2000 chars"
+        DATETIME(6) occurred_at "UTC, order by occurred_at then id"
+    }
+    sessions {
+        VARCHAR(128) session_id PK "NOT NULL, opaque session identifier"
+        INT expires "UNSIGNED, NOT NULL, epoch seconds"
+        MEDIUMTEXT data "NULL, serialized session including identity"
+    }
+
+    users ||..o{ tickets : reporter
+    users |o..o{ tickets : assignee
+    tickets ||--|{ ticket_history : "1 ticket to 1 or more events"
+    users ||..o{ ticket_history : actor
+    users |o..o{ ticket_history : "previous assignee"
+    users |o..o{ ticket_history : "new assignee"

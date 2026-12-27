@@ -1,0 +1,59 @@
+---
+title: Maintenance ticket lifecycle
+config:
+  theme: base
+  themeVariables:
+    fontSize: "17px"
+    background: "#ffffff"
+    textColor: "#17253a"
+    lineColor: "#475569"
+    primaryTextColor: "#17253a"
+    noteBkgColor: "#f4f7fb"
+    noteBorderColor: "#bac7d8"
+    noteTextColor: "#24364e"
+    edgeLabelBackground: "#ffffff"
+  themeCSS: |
+    .nodeLabel, .edgeLabel, .statediagramTitleText {
+      font-family: "Segoe UI", Arial, sans-serif;
+    }
+    .statediagramTitleText { font-size: 26px; font-weight: 700; }
+    .statediagram-state .nodeLabel { font-weight: 650; }
+    .statediagram-note rect { rx: 6px; ry: 6px; }
+  state:
+    nodeSpacing: 32
+    rankSpacing: 34
+---
+stateDiagram-v2
+    direction LR
+
+    state "Pending" as Pending
+    state "In Progress" as InProgress
+    state "Resolved" as Resolved
+
+    [*] --> Pending: Reporter creates ticket
+    Pending --> InProgress: Start work<br/>Current assignee only
+    InProgress --> Resolved: Resolve<br/>Current assignee only<br/>Valid diagnosis required
+
+    note right of Pending
+        Starts unassigned.
+        Assign an operator before starting work.
+        Assignment preserves status.
+    end note
+
+    note right of InProgress
+        Reassign in Pending or In Progress.
+        Authority transfers. Status stays the same.
+        Authorized comments are allowed in every status.
+    end note
+
+    note right of Resolved
+        Terminal status. Reopening is prohibited.
+        The final assignee is frozen.
+    end note
+
+    classDef pending fill:#fff3d6,stroke:#9a5d12,color:#512902,stroke-width:2px
+    classDef inProgress fill:#e8f2ff,stroke:#2860a5,color:#163e74,stroke-width:2px
+    classDef resolved fill:#e5f6eb,stroke:#28744d,color:#17442d,stroke-width:2px
+    class Pending pending
+    class InProgress inProgress
+    class Resolved resolved

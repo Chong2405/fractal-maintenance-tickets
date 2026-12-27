@@ -1,0 +1,118 @@
+---
+title: Maintenance tickets  ·  From incident report to resolution
+config:
+  theme: base
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  themeVariables:
+    background: "#ffffff"
+    textColor: "#17253a"
+    lineColor: "#475569"
+    actorBkg: "#e6f0ff"
+    actorBorder: "#567494"
+    actorTextColor: "#142d4e"
+    actorLineColor: "#94a8c1"
+    signalColor: "#294867"
+    signalTextColor: "#142d4e"
+    sequenceNumberColor: "#ffffff"
+    noteBkgColor: "#ffffff"
+    noteBorderColor: "#a9bdd0"
+    noteTextColor: "#172f49"
+    labelBoxBkgColor: "#fce8e5"
+    labelBoxBorderColor: "#b26758"
+    loopTextColor: "#7a3527"
+    labelTextColor: "#7a3527"
+  themeCSS: |
+    text { font-family: "Segoe UI", Arial, sans-serif; }
+    text.actor, text.actor tspan { font-weight: 700 !important; }
+    .sequenceTitleText { font-size: 24px !important; font-weight: 700; }
+    .noteText tspan { font-weight: 500; }
+    .actor-line { stroke-width: 1px; stroke-dasharray: 5 4; }
+    .note { rx: 4px; ry: 4px; }
+  sequence:
+    actorMargin: 60
+    width: 170
+    height: 48
+    messageMargin: 20
+    noteMargin: 12
+    boxMargin: 11
+    diagramMarginX: 20
+    diagramMarginY: 16
+    mirrorActors: true
+    messageFontSize: 15
+    noteFontSize: 15
+    actorFontSize: 16
+---
+sequenceDiagram
+    autonumber
+    participant R as Reporter
+    participant O as Operator
+    participant UI as React Frontend
+    participant API as Node.js / Express API
+    participant DB as MySQL Database
+
+    Note over R,DB: Every write requires a valid server session, the correct role, CSRF protection and valid input.<br/>The API derives the actor from the session. Every ticket_history event records the ticket, actor and UTC time.
+
+    rect rgb(255, 249, 234)
+        Note over R,DB: A   ·   CREATE A TICKET
+        R->>UI: Submit title, asset and description
+        UI->>UI: Validate required fields and lengths
+        UI->>API: Request ticket creation
+        API->>API: Check session, REPORTER role, CSRF and fields
+        API->>DB: Create with session reporter ID
+        Note over UI,DB: MySQL transaction   ·   Insert PENDING ticket with reporter, UTC creation time and no assignee.<br/>Append CREATED with new status PENDING. Commit both writes.
+        DB-->>API: Committed ticket
+        API-->>UI: Return created ticket
+        UI-->>R: Show unassigned ticket in Pending
+    end
+
+    rect rgb(245, 247, 251)
+        Note over R,DB: B   ·   ASSIGN AN OPERATOR
+        O->>UI: Assign unassigned ticket to self or another operator
+        UI->>API: Request assignment
+        API->>API: Check session, OPERATOR role, CSRF and target
+        API->>DB: Assign selected operator with session actor
+        Note over UI,DB: MySQL transaction   ·   Lock ticket. Check PENDING, no assignee and eligible target operator.<br/>Set assignee and append ASSIGNED with the new assignee. Commit together.
+        DB-->>API: Assignment committed
+        API-->>UI: Return ticket with assignee
+        UI-->>O: Show assignee and unchanged Pending status
+    end
+
+    rect rgb(236, 245, 255)
+        Note over R,DB: C   ·   START WORK   /   Pending to In Progress
+        O->>UI: Current assignee starts work
+        UI->>API: Start with optional comment
+        API->>API: Check session, OPERATOR role, CSRF and input
+        API->>DB: Call status transition stored procedure
+        Note over UI,DB: MySQL transaction   ·   Lock the ticket. Require PENDING and session actor = current assignee.<br/>Set IN_PROGRESS and append STATUS_CHANGED with both statuses and any start comment.<br/>Commit the ticket and history together.
+        DB-->>API: Transition committed
+        API-->>UI: Return updated ticket
+        UI-->>O: Show In Progress on the dashboard
+    end
+
+    rect rgb(235, 249, 241)
+        Note over R,DB: D   ·   RESOLVE THE TICKET   /   In Progress to Resolved
+        O->>UI: Current assignee enters diagnosis
+        UI->>UI: Check nonblank text, 5 to 2,000 characters
+        UI->>API: Request resolution with diagnosis
+        API->>API: Check session, OPERATOR role, CSRF and diagnosis
+        API->>DB: Call status transition stored procedure
+        Note over UI,DB: MySQL transaction   ·   Lock the ticket. Require an existing IN_PROGRESS ticket,<br/>session actor = current assignee and valid diagnosis. Set RESOLVED and retain the assignee.<br/>Append STATUS_CHANGED with both statuses and diagnosis. Commit both writes.
+        DB-->>API: Resolution committed
+        API-->>UI: Return resolved ticket
+        UI-->>O: Show Resolved and final assignee
+    end
+
+    Note over R,DB: The bell uses committed history only. The reporter sees status changes and the new assignee sees assignment events.<br/>The actor gets confirmation without duplicate feedback.
+    rect rgb(255, 246, 244)
+        Note over R,DB: FAILURE PATHS   /   Alternatives to the success responses above
+        alt Missing or invalid diagnosis
+            API-->>UI: Reject validation failure before database write
+        else Pending to Resolved, unassigned ticket or actor differs from current assignee
+            DB-->>API: Reject under lock and roll back
+            API-->>UI: Return controlled transition or permission error
+        else History insert fails during creation, assignment or either transition
+            DB-->>API: Roll back the entire operation, including any ticket write
+            API-->>UI: Return controlled failure
+        end
+        Note over R,DB: Show the error to the requester. The failed operation leaves no ticket changes, history event or success notification.
+    end

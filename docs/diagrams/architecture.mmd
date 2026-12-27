@@ -1,0 +1,71 @@
+---
+title: Maintenance tickets  ·  Proposed Railway deployment
+config:
+  theme: base
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  themeVariables:
+    fontSize: "17px"
+    primaryTextColor: "#17253a"
+    lineColor: "#405b76"
+    edgeLabelBackground: "#ffffff"
+  themeCSS: |
+    .flowchartTitleText { font-size: 25px !important; font-weight: 700; fill: #142d4e; }
+    .cluster-label { font-size: 19px; font-weight: 700; }
+    .cluster rect { rx: 12px; ry: 12px; }
+    .edgeLabel { font-size: 15px; }
+  flowchart:
+    curve: linear
+    nodeSpacing: 26
+    rankSpacing: 48
+    subGraphTitleMargin:
+      top: 4
+      bottom: 24
+    padding: 12
+    diagramPadding: 22
+    wrappingWidth: 265
+---
+flowchart TB
+    subgraph browser["Web browser  ·  Authenticated Reporter or Operator"]
+        ui("<b>React + TypeScript</b><br/>UI components and forms<br/>React Hook Form + Zod")
+        client("<b>API client</b><br/>TanStack Query<br/>HttpOnly cookie + CSRF header")
+    end
+
+    subgraph app["Railway app service   Node.js + Express"]
+        assets("<b>Express static files</b><br/>React bundle built with Vite")
+        api("<b>REST routes · /api</b><br/>Session and role middleware<br/>CSRF and Zod validation")
+        ctrl("<b>Controllers</b><br/>Map requests and responses")
+        errors("<b>Central error handler</b><br/>Controlled JSON errors")
+        svc("<b>Business services</b><br/>Ownership and workflow rules<br/>Notifications from<br/>committed history")
+        repo("<b>Repositories</b><br/>Direct SQL via mysql2")
+        store("<b>Session store</b><br/>Load, save and invalidate")
+    end
+
+    subgraph db["Railway database    MySQL 8.4 service"]
+        records[("<b>InnoDB tables</b><br/>users · tickets<br/>ticket_history (append-only)")]
+        proc("<b>Transition stored procedure</b><br/>Lock ticket, check status and assignee<br/>Commit status and history together")
+        sessions[("<b>Server sessions</b><br/>MySQL persistence")]
+    end
+
+    ui -->|Public HTTPS · load app| assets
+    ui <-->|Queries and mutations| client
+    client <-->|Same-origin HTTPS · JSON| api
+    api --> ctrl
+    ctrl -.->|Exceptions| errors
+    ctrl --> svc --> repo
+    api <--> store
+    repo -->|Private network if available| records
+    repo -->|Call procedure| proc
+    proc -->|Atomic update| records
+    store <-->|Private network if available| sessions
+
+    classDef front fill:#fff3d6,stroke:#a1661b,color:#542f07,stroke-width:1.5px
+    classDef back fill:#e8f2ff,stroke:#3870af,color:#163e74,stroke-width:1.5px
+    classDef data fill:#e5f6eb,stroke:#28744d,color:#17442d,stroke-width:1.5px
+    classDef other fill:#f4f7fb,stroke:#788da5,color:#233952
+    class ui,client front
+    class api,ctrl,svc,repo back
+    class records,proc,sessions data
+    class assets,errors,store other
+    style browser fill:#fffdf7,stroke:#d8bc83,color:#633d11
+    style app fill:#f7faff,stroke:#94afce,color:#163e74
+    style db fill:#f6fcf8,stroke:#8db69f,color:#17442d
