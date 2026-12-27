@@ -349,3 +349,45 @@ it("rejects noncanonical, unsafe and out-of-range IDs", async () => {
     await get("/" + id).expect(400);
   expect(execute).not.toHaveBeenCalled();
 });
+
+it("lists public operators only for an authenticated operator", async () => {
+  const { execute, get } = await fixture(operatorEmail);
+  execute.mockResolvedValueOnce([
+    [
+      { id: 2, display_name: "Operator", role: "OPERATOR" },
+      { id: 4, display_name: "Zed", role: "OPERATOR" },
+    ],
+    [],
+  ]);
+  await get("/operators").expect(200, [
+    operator,
+    { id: 4, displayName: "Zed", role: "OPERATOR" },
+  ]);
+  expect(execute).toHaveBeenCalledWith(
+    "SELECT id, display_name, role FROM users WHERE role = 'OPERATOR' ORDER BY display_name, id",
+    [],
+  );
+});
+
+it("assigns through the stored procedure and returns committed ticket state", async () => {
+  const { f, execute, active } = await fixture(operatorEmail);
+  execute
+    .mockResolvedValueOnce([
+      [[{ ticket_id: 9, changed: 1 }], { fieldCount: 0 }],
+      [],
+    ])
+    .mockResolvedValueOnce([
+      [{ ...row, assignee_id: 2, assignee_name: "Operator" }],
+      [],
+    ]);
+  await request(f.app)
+    .put(path + "/9/assignee")
+    .set("Cookie", active.cookie)
+    .set("X-CSRF-Token", active.token)
+    .send({ operatorId: 2 })
+    .expect(200, { changed: true, ticket: { ...ticket, assignee: operator } });
+  expect(execute.mock.calls[0]).toEqual([
+    "CALL sp_assign_ticket(?, ?, ?)",
+    [2, 9, 2],
+  ]);
+});

@@ -31,6 +31,9 @@ const query = z.strictObject({
   createdFrom: instant.optional(),
   createdBefore: instant.optional(),
 });
+const assignment = z.strictObject({
+  operatorId: z.int().min(1).max(2147483647),
+});
 
 // Normalize only for comparison. Date would lose microseconds.
 function sortable(utc: string) {
@@ -66,5 +69,16 @@ export function ticketControllers(service: ReturnType<typeof ticketService>) {
       }),
     );
   };
-  return { create, detail, list };
+  const operators: RequestHandler = async (_req, res) =>
+    res.json(await service.operators());
+  const assign: RequestHandler = async (req, res) => {
+    const id = identifier.safeParse(req.params.ticketId);
+    if (!id.success) throw new HttpError(400, "Invalid ticket ID");
+    const fields = assignment.safeParse(req.body);
+    if (!fields.success) throw new HttpError(422, "Invalid request");
+    res.json(
+      await service.assign(res.locals.user!, id.data, fields.data.operatorId),
+    );
+  };
+  return { create, detail, list, operators, assign };
 }
