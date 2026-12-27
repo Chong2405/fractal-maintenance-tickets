@@ -644,3 +644,158 @@ it.each([undefined, operatorEmail])(
     expect(execute.mock.calls[0]?.[0]).toContain("LIMIT 20");
   },
 );
+
+it.each([
+  ["PENDING", "IN_PROGRESS", true],
+  ["PENDING", "RESOLVED", false],
+  ["IN_PROGRESS", "IN_PROGRESS", false],
+  ["IN_PROGRESS", "RESOLVED", true],
+  ["RESOLVED", "IN_PROGRESS", false],
+  ["RESOLVED", "RESOLVED", false],
+] as const)(
+  "maps a %s to %s transition from the procedure",
+  async (_state, target, allowed) => {
+    const { f, execute, active } = await fixture(operatorEmail);
+    if (allowed) {
+      execute
+        .mockResolvedValueOnce([[[{ ticket_id: 9 }], { fieldCount: 0 }], []])
+        .mockResolvedValueOnce([
+          [
+            {
+              ...row,
+              status: target,
+              assignee_id: 2,
+              assignee_name: "Operator",
+            },
+          ],
+          [],
+        ]);
+    } else execute.mockRejectedValueOnce({ errno: 51009, message: "private" });
+    const body =
+      target === "RESOLVED"
+        ? { targetStatus: target, diagnosis: "Replaced part" }
+        : { targetStatus: target };
+    await request(f.app)
+      .post("/api/tickets/9/transitions")
+      .set("Cookie", active.cookie)
+      .set("X-CSRF-Token", active.token)
+      .send(body)
+      .expect(allowed ? 200 : 409);
+    expect(execute.mock.calls[0]?.[1]).toEqual([
+      2,
+      9,
+      target,
+      null,
+      target === "RESOLVED" ? "Replaced part" : null,
+    ]);
+    expect(execute).toHaveBeenCalledTimes(allowed ? 2 : 1);
+  },
+);
+
+it("rejects unsupported pending transitions for any prior status", async () => {
+  const { f, active, execute } = await fixture(operatorEmail);
+  for (const unused of ["PENDING", "IN_PROGRESS", "RESOLVED"]) {
+    expect(unused).toBeTruthy();
+    await request(f.app)
+      .post("/api/tickets/9/transitions")
+      .set("Cookie", active.cookie)
+      .set("X-CSRF-Token", active.token)
+      .send({ targetStatus: "PENDING" })
+      .expect(422);
+  }
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it("returns history in repository order without losing large event IDs", async () => {
+  const { f, active, execute } = await fixture();
+  const event = {
+    id: "9007199254740993",
+    ticket_id: 9,
+    actor_id: 1,
+    actor_name: "Reporter",
+    actor_role: "REPORTER",
+    event_type: "CREATED",
+    previous_status: null,
+    new_status: "PENDING",
+    previous_assignee_id: null,
+    previous_name: null,
+    new_assignee_id: null,
+    new_name: null,
+    comment_text: null,
+    diagnosis: null,
+    occurred_at: "2026-12-27 00:00:00.123456",
+  };
+  execute.mockResolvedValueOnce([
+    [
+      event,
+      {
+        ...event,
+        id: "9007199254740994",
+        event_type: "COMMENTED",
+        new_status: null,
+        comment_text: "Done",
+      },
+    ],
+    [],
+  ]);
+  const response = await request(f.app)
+    .get("/api/tickets/9/history")
+    .set("Cookie", active.cookie)
+    .expect(200);
+  expect(response.body.map((entry: { id: string }) => entry.id)).toEqual([
+    "9007199254740993",
+    "9007199254740994",
+  ]);
+  expect(response.body[0]).toEqual({
+    id: event.id,
+    ticketId: 9,
+    actor: reporter,
+    eventType: "CREATED",
+    previousStatus: null,
+    newStatus: "PENDING",
+    previousAssignee: null,
+    newAssignee: null,
+    comment: null,
+    diagnosis: null,
+    occurredAt: "2026-12-27T00:00:00.123456Z",
+  });
+  expect(execute.mock.calls[0]?.[0]).toContain(
+    "ORDER BY h.occurred_at ASC, h.id ASC",
+  );
+});
+
+it("returns the committed comment event with its decimal identifier", async () => {
+  const { f, active, execute } = await fixture();
+  const event = {
+    id: "9007199254740993",
+    ticket_id: 9,
+    actor_id: 1,
+    actor_name: "Reporter",
+    actor_role: "REPORTER",
+    event_type: "COMMENTED",
+    previous_status: null,
+    new_status: null,
+    previous_assignee_id: null,
+    previous_name: null,
+    new_assignee_id: null,
+    new_name: null,
+    comment_text: "Confirmed",
+    diagnosis: null,
+    occurred_at: "2026-12-27 00:00:00.123456",
+  };
+  execute
+    .mockResolvedValueOnce([
+      [[{ history_id: event.id }], { fieldCount: 0 }],
+      [],
+    ])
+    .mockResolvedValueOnce([[event], []]);
+  const response = await request(f.app)
+    .post("/api/tickets/9/comments")
+    .set("Cookie", active.cookie)
+    .set("X-CSRF-Token", active.token)
+    .send({ comment: "Confirmed" })
+    .expect(201);
+  expect(response.body.id).toBe(event.id);
+  expect(response.body.comment).toBe("Confirmed");
+  expect(execute.mock.calls[1]?.[1]).toEqual([9, event.id, 1]);
+});
