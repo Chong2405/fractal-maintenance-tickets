@@ -799,3 +799,39 @@ it("returns the committed comment event with its decimal identifier", async () =
   expect(response.body.comment).toBe("Confirmed");
   expect(execute.mock.calls[1]?.[1]).toEqual([9, event.id, 1]);
 });
+
+it("protects notifications and hides database failures", async () => {
+  const { f, active, execute } = await fixture();
+  await request(f.app).get("/api/notifications").expect(401);
+  execute.mockRejectedValueOnce(new Error("private database details"));
+  await request(f.app)
+    .get("/api/notifications")
+    .set("Cookie", active.cookie)
+    .expect(500, { error: "Internal server error" });
+  f.advance(idleTimeout);
+  await request(f.app)
+    .get("/api/notifications")
+    .set("Cookie", active.cookie)
+    .expect(401);
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  [51003, 404, "Ticket not found"],
+  [51004, 404, "Ticket not found"],
+  [51007, 409, "Assign an operator before starting work"],
+  [51008, 403, "Access denied"],
+] as const)(
+  "maps transition business error %i",
+  async (errno, status, error) => {
+    const { f, active, execute } = await fixture(operatorEmail);
+    execute.mockRejectedValueOnce({ errno, message: "private SQL" });
+    await request(f.app)
+      .post("/api/tickets/9/transitions")
+      .set("Cookie", active.cookie)
+      .set("X-CSRF-Token", active.token)
+      .send({ targetStatus: "IN_PROGRESS" })
+      .expect(status, { error });
+    expect(execute).toHaveBeenCalledTimes(1);
+  },
+);
