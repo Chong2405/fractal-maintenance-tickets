@@ -122,6 +122,9 @@ try {
     await page.getByRole("button", { name: "Confirm assignment" }).click();
     await page.getByRole("button", { name: "Start Work" }).click();
     await page.getByRole("button", { name: "Confirm start" }).click();
+    await page
+      .getByRole("dialog", { name: "Start work" })
+      .waitFor({ state: "detached" });
     await page.getByLabel("Diagnosis").fill("Replaced the power supply");
     await page.getByRole("button", { name: "Resolve Ticket" }).click();
     await page.getByText("Replaced the power supply").waitFor();
@@ -134,6 +137,18 @@ try {
       () => document.documentElement.scrollWidth > window.innerWidth,
     );
     assert.equal(overflow, false, `Horizontal overflow at ${width}px`);
+    await page.keyboard.press("Escape");
+    await page
+      .getByRole("dialog", { name: "Ticket details" })
+      .waitFor({ state: "detached" });
+    assert.equal(
+      await page.getByRole("dialog", { name: "Ticket details" }).count(),
+      0,
+    );
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.textContent?.trim()),
+      "Tickets",
+    );
     console.log(`Browser fixture passed at ${width}px`);
     await page.close();
   }

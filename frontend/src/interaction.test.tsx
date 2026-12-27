@@ -111,3 +111,34 @@ it("validates blank ticket fields without sending a creation request", async () 
     mock.mock.calls.some(([, options]) => options?.method === "POST"),
   ).toBe(false);
 });
+
+it("clears the workspace after the server confirms sign out", async () => {
+  const mock = vi.fn(
+    async (input: RequestInfo | URL, options?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/auth/me")
+        return Response.json({
+          id: 1,
+          displayName: "Alex Reed",
+          role: "REPORTER",
+        });
+      if (path === "/api/auth/csrf")
+        return Response.json({ csrfToken: "fixture-proof" });
+      if (path === "/api/auth/logout") {
+        expect(options?.headers).toMatchObject({
+          "X-CSRF-Token": "fixture-proof",
+        });
+        return new Response(null, { status: 204 });
+      }
+      return Response.json([]);
+    },
+  );
+  vi.stubGlobal("fetch", mock);
+  render(<App />);
+  await screen.findByText(/Alex Reed/);
+  await waitFor(() => expect(mock).toHaveBeenCalledWith("/api/auth/csrf"));
+  fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+  await screen.findByRole("button", { name: "Sign in" });
+  expect(screen.queryByText(/Alex Reed/)).toBeNull();
+  expect(screen.queryByRole("heading", { name: "New ticket" })).toBeNull();
+});

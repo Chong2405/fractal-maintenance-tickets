@@ -119,7 +119,9 @@ function Workspace() {
   const [assigneeChoice, setAssigneeChoice] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const generation = useRef(0);
+  const selectionGeneration = useRef(0);
   const drawer = useRef<HTMLElement>(null);
+  const boardHeading = useRef<HTMLHeadingElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
     const current = generation.current;
@@ -222,6 +224,7 @@ function Workspace() {
   }
   async function open(ticket: Ticket) {
     const current = generation.current;
+    const selection = ++selectionGeneration.current;
     if (!selected && document.activeElement instanceof HTMLElement)
       previousFocus.current = document.activeElement;
     setSelected(ticket);
@@ -237,7 +240,10 @@ function Workspace() {
           api<Event[]>(`/tickets/${ticket.id}/history`, { signal }),
       }),
     ]);
-    if (current === generation.current) {
+    if (
+      current === generation.current &&
+      selection === selectionGeneration.current
+    ) {
       setSelected(fresh);
       setEvents(history);
     }
@@ -245,11 +251,28 @@ function Workspace() {
   const selectedId = selected?.id;
   useEffect(() => {
     if (!selectedId) return;
+    const heading = boardHeading.current;
+    const prior = previousFocus.current;
     drawer.current?.querySelector<HTMLButtonElement>("button")?.focus();
     return () => {
-      previousFocus.current?.focus();
+      if (prior?.isConnected) prior.focus();
+      else heading?.focus();
     };
   }, [selectedId]);
+  useEffect(() => {
+    if (!selectedId) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (showStart) setShowStart(false);
+        else {
+          selectionGeneration.current++;
+          setSelected(null);
+        }
+      }
+    };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [selectedId, showStart]);
   useEffect(() => {
     let alive = true;
     fetch("/api/auth/me")
@@ -281,6 +304,7 @@ function Workspace() {
         setUser(null);
         setToken("");
         setTickets([]);
+        selectionGeneration.current++;
         setSelected(null);
         setEvents([]);
         setOperators([]);
@@ -424,13 +448,14 @@ function Workspace() {
   }
   async function action(path: string, method: string, body: object) {
     if (!selected) return;
+    const selection = selectionGeneration.current;
     setBusy(true);
     try {
       const outcome = await write<{ changed?: boolean }>(path, method, body);
       await queries.invalidateQueries();
       await refresh();
       const updated = await api<Ticket>(`/tickets/${selected.id}`);
-      await open(updated);
+      if (selection === selectionGeneration.current) await open(updated);
       setComment("");
       setDiagnosis("");
       setStartNote("");
@@ -450,7 +475,7 @@ function Workspace() {
           await queries.invalidateQueries();
           await refresh();
           const updated = await api<Ticket>(`/tickets/${selected.id}`);
-          await open(updated);
+          if (selection === selectionGeneration.current) await open(updated);
         } catch {
           /* Preserve the draft and report the original error. */
         }
@@ -532,8 +557,6 @@ function Workspace() {
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               if (createOpen) setCreateOpen(false);
-              else if (showStart) setShowStart(false);
-              else setSelected(null);
             }
           }}
         >
@@ -558,7 +581,9 @@ function Workspace() {
               )}
             </aside>
           )}
-          <h2>Tickets</h2>
+          <h2 ref={boardHeading} tabIndex={-1}>
+            Tickets
+          </h2>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -763,7 +788,14 @@ function Workspace() {
                 }
               }}
             >
-              <button onClick={() => setSelected(null)}>Close</button>
+              <button
+                onClick={() => {
+                  selectionGeneration.current++;
+                  setSelected(null);
+                }}
+              >
+                Close
+              </button>
               <h2>
                 #{selected.id} {selected.title}
               </h2>
@@ -775,33 +807,46 @@ function Workspace() {
               <p>Reporter: {selected.reporter.displayName}</p>
               <p>Assignee: {selected.assignee?.displayName ?? "Unassigned"}</p>
               {user.role === "OPERATOR" && selected.status !== "RESOLVED" && (
-                <label>
-                  Assign operator
-                  <select
-                    value={assigneeChoice}
-                    onChange={(e) => setAssigneeChoice(e.target.value)}
-                  >
-                    <option value="" disabled>
-                      Select operator
-                    </option>
-                    {operators.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.displayName}
+                <div>
+                  <label>
+                    Assign operator
+                    <select
+                      value={assigneeChoice}
+                      onChange={(e) => setAssigneeChoice(e.target.value)}
+                    >
+                      <option value="" disabled>
+                        Select operator
                       </option>
-                    ))}
-                  </select>
+                      {operators.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.displayName}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={busy || !assigneeChoice}
+                      onClick={() =>
+                        void action(`/tickets/${selected.id}/assignee`, "PUT", {
+                          operatorId: Number(assigneeChoice),
+                        })
+                      }
+                    >
+                      Confirm assignment
+                    </button>
+                  </label>
                   <button
                     type="button"
-                    disabled={busy || !assigneeChoice}
+                    disabled={busy}
                     onClick={() =>
                       void action(`/tickets/${selected.id}/assignee`, "PUT", {
-                        operatorId: Number(assigneeChoice),
+                        operatorId: user.id,
                       })
                     }
                   >
-                    Confirm assignment
+                    Assign to me
                   </button>
-                </label>
+                </div>
               )}
               {user.id === selected.assignee?.id &&
                 selected.status === "PENDING" && (
@@ -820,7 +865,12 @@ function Workspace() {
                   </label>
                   <button onClick={() => setShowStart(false)}>Cancel</button>
                   <button
-                    disabled={busy}
+                    disabled={
+                      busy ||
+                      (!!startNote &&
+                        (!startNote.trim() ||
+                          Array.from(startNote).length > 1000))
+                    }
                     onClick={() =>
                       void action(
                         `/tickets/${selected.id}/transitions`,
@@ -847,7 +897,12 @@ function Workspace() {
                       />
                     </label>
                     <button
-                      disabled={busy || diagnosis.trim().length < 5}
+                      disabled={
+                        busy ||
+                        !diagnosis.trim() ||
+                        Array.from(diagnosis).length < 5 ||
+                        Array.from(diagnosis).length > 2000
+                      }
                       onClick={() =>
                         void action(
                           `/tickets/${selected.id}/transitions`,
@@ -891,7 +946,9 @@ function Workspace() {
                 />
               </label>
               <button
-                disabled={busy || !comment.trim()}
+                disabled={
+                  busy || !comment.trim() || Array.from(comment).length > 1000
+                }
                 onClick={() =>
                   void action(`/tickets/${selected.id}/comments`, "POST", {
                     comment,
