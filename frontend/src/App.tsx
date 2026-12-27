@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { Wrench } from "lucide-react";
 import { localDayBounds } from "./date-filters";
 import { useForm, useWatch } from "react-hook-form";
@@ -57,6 +63,24 @@ const createSchema = z.strictObject({
   assetCode: bounded(1, 100),
   description: bounded(10, 2000),
 });
+function trapDialogFocus(event: ReactKeyboardEvent<HTMLElement>) {
+  if (event.key !== "Tab") return;
+  const options = Array.from(
+    event.currentTarget.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex="0"]',
+    ),
+  );
+  const first = options[0],
+    last = options.at(-1);
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last?.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first?.focus();
+  }
+  event.stopPropagation();
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -116,12 +140,15 @@ function Workspace() {
   const [tab, setTab] = useState("PENDING");
   const [startNote, setStartNote] = useState("");
   const [showStart, setShowStart] = useState(false);
+  const [showAssign, setShowAssign] = useState(false);
   const [assigneeChoice, setAssigneeChoice] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
+  const [retryRestore, setRetryRestore] = useState(0);
   const generation = useRef(0);
   const selectionGeneration = useRef(0);
   const drawer = useRef<HTMLElement>(null);
   const boardHeading = useRef<HTMLHeadingElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
     const current = generation.current;
@@ -155,6 +182,7 @@ function Workspace() {
         setApplied({ status: "", from: "", before: "" });
         setShowBell(false);
         setShowStart(false);
+        setShowAssign(false);
         setStartNote("");
         setAssigneeChoice("");
         setPassword("");
@@ -260,10 +288,21 @@ function Workspace() {
     };
   }, [selectedId]);
   useEffect(() => {
+    if (!showAssign && !showStart) return;
+    const prior = document.activeElement;
+    const nested =
+      drawer.current?.querySelector<HTMLElement>('[role="dialog"]');
+    nested?.querySelector<HTMLElement>("select, textarea, button")?.focus();
+    return () => {
+      if (prior instanceof HTMLElement && prior.isConnected) prior.focus();
+    };
+  }, [showAssign, showStart]);
+  useEffect(() => {
     if (!selectedId) return;
     const close = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        if (showStart) setShowStart(false);
+        if (showAssign) setShowAssign(false);
+        else if (showStart) setShowStart(false);
         else {
           selectionGeneration.current++;
           setSelected(null);
@@ -272,7 +311,15 @@ function Workspace() {
     };
     document.addEventListener("keydown", close);
     return () => document.removeEventListener("keydown", close);
-  }, [selectedId, showStart]);
+  }, [selectedId, showStart, showAssign]);
+  useEffect(() => {
+    if (
+      !loading &&
+      !user &&
+      message === "Your session has expired. Please sign in again."
+    )
+      emailInput.current?.focus();
+  }, [loading, user, message]);
   useEffect(() => {
     let alive = true;
     fetch("/api/auth/me")
@@ -292,7 +339,7 @@ function Workspace() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [retryRestore]);
   useEffect(() => {
     if (!user) return;
     let alive = true;
@@ -318,6 +365,7 @@ function Workspace() {
         setApplied({ status: "", from: "", before: "" });
         setShowBell(false);
         setShowStart(false);
+        setShowAssign(false);
         setStartNote("");
         setCreateOpen(false);
         throw new Error("Your session has expired. Please sign in again.");
@@ -390,6 +438,7 @@ function Workspace() {
       setApplied({ status: "", from: "", before: "" });
       setShowBell(false);
       setShowStart(false);
+      setShowAssign(false);
       setCreateOpen(false);
       setStartNote("");
       setAssigneeChoice("");
@@ -460,13 +509,18 @@ function Workspace() {
       setDiagnosis("");
       setStartNote("");
       setShowStart(false);
+      setShowAssign(false);
       setMessage(
         outcome?.changed === false
           ? "Already assigned to this operator."
           : "Changes saved.",
       );
     } catch (e) {
-      setMessage((e as Error).message);
+      setMessage(
+        e instanceof TypeError
+          ? "The result is uncertain. Review the ticket and history before retrying."
+          : (e as Error).message,
+      );
       if (
         (e instanceof ApiError && (e.status === 403 || e.status === 409)) ||
         e instanceof TypeError
@@ -527,6 +581,7 @@ function Workspace() {
             <label>
               Email
               <input
+                ref={emailInput}
                 required
                 type="email"
                 value={email}
@@ -550,6 +605,18 @@ function Workspace() {
             </button>
             <button disabled={busy}>Sign in</button>
           </form>
+          {message === "Unable to connect. Please try again." && (
+            <button
+              type="button"
+              onClick={() => {
+                setMessage("");
+                setLoading(true);
+                setRetryRestore((value) => value + 1);
+              }}
+            >
+              Retry connection
+            </button>
+          )}
         </section>
       ) : (
         <div
@@ -808,33 +875,65 @@ function Workspace() {
               <p>Assignee: {selected.assignee?.displayName ?? "Unassigned"}</p>
               {user.role === "OPERATOR" && selected.status !== "RESOLVED" && (
                 <div>
-                  <label>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setShowAssign(true)}
+                  >
                     Assign operator
-                    <select
-                      value={assigneeChoice}
-                      onChange={(e) => setAssigneeChoice(e.target.value)}
+                  </button>
+                  {showAssign && (
+                    <div
+                      role="dialog"
+                      aria-label="Assign operator"
+                      aria-modal="true"
+                      onKeyDown={trapDialogFocus}
                     >
-                      <option value="" disabled>
-                        Select operator
-                      </option>
-                      {operators.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.displayName}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      disabled={busy || !assigneeChoice}
-                      onClick={() =>
-                        void action(`/tickets/${selected.id}/assignee`, "PUT", {
-                          operatorId: Number(assigneeChoice),
-                        })
-                      }
-                    >
-                      Confirm assignment
-                    </button>
-                  </label>
+                      <label>
+                        Choose operator
+                        <select
+                          value={assigneeChoice}
+                          onChange={(e) => setAssigneeChoice(e.target.value)}
+                        >
+                          <option value="" disabled>
+                            Select operator
+                          </option>
+                          {operators.map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.displayName}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setAssigneeChoice(String(user.id))}
+                      >
+                        Select me
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowAssign(false)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || !assigneeChoice}
+                        onClick={() =>
+                          void action(
+                            `/tickets/${selected.id}/assignee`,
+                            "PUT",
+                            {
+                              operatorId: Number(assigneeChoice),
+                            },
+                          )
+                        }
+                      >
+                        Confirm assignment
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
                     disabled={busy}
@@ -855,7 +954,12 @@ function Workspace() {
                   </button>
                 )}
               {showStart && (
-                <div role="dialog" aria-label="Start work">
+                <div
+                  role="dialog"
+                  aria-label="Start work"
+                  aria-modal="true"
+                  onKeyDown={trapDialogFocus}
+                >
                   <label>
                     Optional start note
                     <textarea

@@ -139,7 +139,8 @@ try {
     await page.getByLabel("Password").fill("fixture");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.getByRole("button", { name: /Printer offline/ }).click();
-    await page.getByLabel("Assign operator").selectOption("2");
+    await page.getByRole("button", { name: "Assign operator" }).click();
+    await page.getByLabel("Choose operator").selectOption("2");
     await page.getByRole("button", { name: "Confirm assignment" }).click();
     await page.getByRole("button", { name: "Start Work" }).click();
     await page.getByRole("button", { name: "Confirm start" }).click();

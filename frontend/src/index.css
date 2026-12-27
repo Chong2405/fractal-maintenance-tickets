@@ -48,6 +48,20 @@ aside[role="dialog"] label {
 aside[role="dialog"] textarea {
   min-height: 90px;
 }
+aside[role="dialog"] [role="dialog"] {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(468px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 24px;
+  background: white;
+  border-radius: 16px;
+  box-shadow: 0 0 0 100vmax #0b22445c;
+}
 .diagnosis {
   background: #d4f4e5;
   color: #096646;
