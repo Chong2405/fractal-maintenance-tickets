@@ -351,7 +351,7 @@ it("rejects noncanonical, unsafe and out-of-range IDs", async () => {
 });
 
 it("lists public operators only for an authenticated operator", async () => {
-  const { execute, get } = await fixture(operatorEmail);
+  const { execute, f, active } = await fixture(operatorEmail);
   execute.mockResolvedValueOnce([
     [
       { id: 2, display_name: "Operator", role: "OPERATOR" },
@@ -359,10 +359,10 @@ it("lists public operators only for an authenticated operator", async () => {
     ],
     [],
   ]);
-  await get("/operators").expect(200, [
-    operator,
-    { id: 4, displayName: "Zed", role: "OPERATOR" },
-  ]);
+  await request(f.app)
+    .get("/api/operators")
+    .set("Cookie", active.cookie)
+    .expect(200, [operator, { id: 4, displayName: "Zed", role: "OPERATOR" }]);
   expect(execute).toHaveBeenCalledWith(
     "SELECT id, display_name, role FROM users WHERE role = 'OPERATOR' ORDER BY display_name, id",
     [],
@@ -390,4 +390,164 @@ it("assigns through the stored procedure and returns committed ticket state", as
     "CALL sp_assign_ticket(?, ?, ?)",
     [2, 9, 2],
   ]);
+});
+
+it("enforces operator listing access, expiration and safe failures", async () => {
+  const operatorFixture = await fixture(operatorEmail);
+  const { f, active, execute } = operatorFixture;
+  execute.mockResolvedValueOnce([[], []]);
+  await request(f.app)
+    .get("/api/operators")
+    .set("Cookie", active.cookie)
+    .expect(200, []);
+  execute.mockRejectedValueOnce(new Error("private SQL details"));
+  await request(f.app)
+    .get("/api/operators")
+    .set("Cookie", active.cookie)
+    .expect(500, { error: "Internal server error" });
+  await request(f.app)
+    .get("/api/tickets/operators")
+    .set("Cookie", active.cookie)
+    .expect(400);
+  const reporterFixture = await fixture();
+  await request(reporterFixture.f.app)
+    .get("/api/operators")
+    .set("Cookie", reporterFixture.active.cookie)
+    .expect(403);
+  await request(f.app).get("/api/operators").expect(401);
+  f.advance(idleTimeout);
+  await request(f.app)
+    .get("/api/operators")
+    .set("Cookie", active.cookie)
+    .expect(401);
+  expect(execute).toHaveBeenCalledTimes(2);
+  expect(reporterFixture.execute).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["PENDING", 1, 2],
+  ["PENDING", 1, 4],
+  ["IN_PROGRESS", 1, 4],
+  ["PENDING", 0, 2],
+] as const)(
+  "returns assignment outcome for %s changed %i target %i",
+  async (state, changed, target) => {
+    const { f, active, execute } = await fixture(operatorEmail);
+    const assigned = {
+      ...row,
+      status: state,
+      assignee_id: target,
+      assignee_name: target === 2 ? "Operator" : "Zed",
+      password_hash: "private",
+      email: "private",
+    };
+    execute
+      .mockResolvedValueOnce([
+        [[{ ticket_id: 9, changed }], { fieldCount: 0 }],
+        [],
+      ])
+      .mockResolvedValueOnce([[assigned], []]);
+    await request(f.app)
+      .put("/api/tickets/9/assignee")
+      .set("Cookie", active.cookie)
+      .set("X-CSRF-Token", active.token)
+      .send({ operatorId: target })
+      .expect(200, {
+        changed: !!changed,
+        ticket: {
+          ...ticket,
+          status: state,
+          assignee: {
+            id: target,
+            displayName: assigned.assignee_name,
+            role: "OPERATOR",
+          },
+        },
+      });
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute.mock.calls[0]).toEqual([
+      "CALL sp_assign_ticket(?, ?, ?)",
+      [2, 9, target],
+    ]);
+    expect(execute.mock.calls[1]?.[0]).toMatch(/^SELECT/);
+  },
+);
+
+it("rejects unauthorized and invalid assignment requests before database access", async () => {
+  const { f, active, anon, execute } = await fixture(operatorEmail);
+  const put = (id: string, token: string) =>
+    request(f.app)
+      .put("/api/tickets/" + id + "/assignee")
+      .set("Cookie", active.cookie)
+      .set("X-CSRF-Token", token);
+  for (const body of [
+    {},
+    { operatorId: null },
+    { operatorId: "2" },
+    { operatorId: 1.5 },
+    { operatorId: 0 },
+    { operatorId: -1 },
+    { operatorId: 2147483648 },
+    { operatorId: 2, actorId: 1 },
+    { operatorId: 2, status: "PENDING" },
+  ])
+    await put("9", active.token).send(body).expect(422);
+  for (const id of ["0", "-1", "1.2", "2147483648", "abc"])
+    await put(id, active.token).send({ operatorId: 2 }).expect(400);
+  for (const token of ["", "invalid", anon.token])
+    await put("9", token).send({ operatorId: 2 }).expect(403);
+  await put("9", active.token).type("json").send("{").expect(400);
+  await request(f.app)
+    .put("/api/tickets/9/assignee")
+    .send({ operatorId: 2 })
+    .expect(401);
+  const reporterFixture = await fixture();
+  for (const id of ["9", "999"])
+    await request(reporterFixture.f.app)
+      .put("/api/tickets/" + id + "/assignee")
+      .set("Cookie", reporterFixture.active.cookie)
+      .set("X-CSRF-Token", reporterFixture.active.token)
+      .send({ operatorId: 2 })
+      .expect(403);
+  f.advance(idleTimeout);
+  await put("9", active.token).send({ operatorId: 2 }).expect(401);
+  expect(execute).not.toHaveBeenCalled();
+  expect(reporterFixture.execute).not.toHaveBeenCalled();
+});
+
+it("maps assignment procedure failures and never retries after a failed committed read", async () => {
+  const { f, active, execute } = await fixture(operatorEmail);
+  const put = () =>
+    request(f.app)
+      .put("/api/tickets/9/assignee")
+      .set("Cookie", active.cookie)
+      .set("X-CSRF-Token", active.token)
+      .send({ operatorId: 2 });
+  for (const [errno, status, error] of [
+    [51003, 404, "Ticket not found"],
+    [51005, 422, "Select an existing operator"],
+    [51005, 422, "Select an existing operator"],
+    [51006, 409, "Ticket is already resolved"],
+    [51006, 409, "Ticket is already resolved"],
+    [999, 500, "Internal server error"],
+  ] as const) {
+    execute.mockRejectedValueOnce({ errno, message: "private SQL" });
+    await put().expect(status, { error });
+  }
+  execute
+    .mockResolvedValueOnce([
+      [[{ ticket_id: 9, changed: 1 }], { fieldCount: 0 }],
+      [],
+    ])
+    .mockRejectedValueOnce(new Error("private SQL"));
+  await put().expect(500, { error: "Internal server error" });
+  expect(execute).toHaveBeenCalledTimes(8);
+  execute.mockRejectedValueOnce({ errno: 51003 });
+  await request(f.app)
+    .put("/api/tickets/2147483647/assignee")
+    .set("Cookie", active.cookie)
+    .set("X-CSRF-Token", active.token)
+    .send({ operatorId: 2147483647 })
+    .expect(404);
+  expect(execute.mock.lastCall?.[1]).toEqual([2, 2147483647, 2147483647]);
 });

@@ -2,7 +2,13 @@ import type { Database } from "./repositories/database.ts";
 import { ticketRouter } from "./routes/tickets.ts";
 import express, { type RequestHandler } from "express";
 import { handleError, notFound } from "./middleware/errors.ts";
-import { noStore } from "./middleware/auth.ts";
+import {
+  noStore,
+  requireAuthentication,
+  requireRole,
+} from "./middleware/auth.ts";
+import { ticketControllers } from "./controllers/tickets.ts";
+import { ticketService } from "./services/tickets.ts";
 import { api } from "./routes/api.ts";
 import { authRouter } from "./routes/auth.ts";
 import { authService, type AuthDependencies } from "./services/auth.ts";
@@ -22,6 +28,14 @@ export function createApp(auth?: AuthOptions) {
   if (auth) {
     const service = authService(auth.dependencies);
     if (auth.ticketDatabase) {
+      app.get(
+        "/api/operators",
+        noStore,
+        auth.session,
+        requireAuthentication(service),
+        requireRole("OPERATOR"),
+        ticketControllers(ticketService(auth.ticketDatabase)).operators,
+      );
       // Valid JSON primitives must reach the ticket schema for a 422.
       app.use(
         "/api/tickets",

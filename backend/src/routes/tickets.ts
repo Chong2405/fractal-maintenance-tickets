@@ -13,12 +13,6 @@ export function ticketRouter(
   const controller = ticketControllers(ticketService(db));
   const authenticated = requireAuthentication(auth);
   router.post("/", authenticated, requireRole("REPORTER"), controller.create);
-  router.get(
-    "/operators",
-    authenticated,
-    requireRole("OPERATOR"),
-    controller.operators,
-  );
   router.put(
     "/:ticketId/assignee",
     authenticated,
