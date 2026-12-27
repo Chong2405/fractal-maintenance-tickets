@@ -473,6 +473,51 @@ it.each([
   },
 );
 
+it("validates comment bodies, paths and session proof before procedure calls", async () => {
+  const { f, active, anon, execute } = await fixture();
+  const send = (id: string, token: string, body: object) =>
+    request(f.app)
+      .post("/api/tickets/" + id + "/comments")
+      .set("Cookie", active.cookie)
+      .set("X-CSRF-Token", token)
+      .send(body);
+  for (const body of [
+    {},
+    { comment: null },
+    { comment: 2 },
+    { comment: "" },
+    { comment: "   " },
+    { comment: "x".repeat(1001) },
+    { comment: "ok", actorId: 2 },
+  ])
+    await send("9", active.token, body).expect(422);
+  for (const id of ["0", "-1", "1.5", "2147483648", "abc"])
+    await send(id, active.token, { comment: "hello" }).expect(400);
+  for (const token of ["", "bad", anon.token])
+    await send("9", token, { comment: "hello" }).expect(403);
+  await request(f.app)
+    .post("/api/tickets/9/comments")
+    .send({ comment: "hello" })
+    .expect(401);
+  f.advance(idleTimeout);
+  await send("9", active.token, { comment: "hello" }).expect(401);
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it("uses the same protected response for missing or inaccessible comment targets", async () => {
+  const { f, active, execute } = await fixture();
+  for (const errno of [51003, 51004]) {
+    execute.mockRejectedValueOnce({ errno, message: "private" });
+    await request(f.app)
+      .post("/api/tickets/9/comments")
+      .set("Cookie", active.cookie)
+      .set("X-CSRF-Token", active.token)
+      .send({ comment: "hello" })
+      .expect(404, { error: "Ticket not found" });
+  }
+  expect(execute).toHaveBeenCalledTimes(2);
+});
+
 it("rejects unauthorized and invalid assignment requests before database access", async () => {
   const { f, active, anon, execute } = await fixture(operatorEmail);
   const put = (id: string, token: string) =>
