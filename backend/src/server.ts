@@ -42,7 +42,16 @@ function shutdown() {
   if (closing) return;
   closing = true;
   server.close(() => {
-    void closeResources().catch(reportShutdownFailure);
+    void closeResources()
+      .catch(reportShutdownFailure)
+      .finally(() => {
+        if (
+          env.NODE_ENV !== "production" &&
+          process.env.FRACTAL_LOCAL_LAUNCH === "1" &&
+          process.connected
+        )
+          process.disconnect();
+      });
   });
 }
 
@@ -53,3 +62,7 @@ server.on("error", () => {
 });
 process.once("SIGTERM", shutdown);
 process.once("SIGINT", shutdown);
+if (env.NODE_ENV !== "production" && process.env.FRACTAL_LOCAL_LAUNCH === "1")
+  process.on("message", (message) => {
+    if (message === "shutdown") shutdown();
+  });

@@ -11,7 +11,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "start:local": "node --env-file=.env scripts/start-local.mjs",
-    "dev:local": "node --env-file=.env scripts/start-local.mjs --watch",
+    "dev:local": "node --env-file=.env scripts/start-local.mjs --source",
     "setup:local": "node scripts/setup-local.mjs",
     "test:live": "node scripts/test-live.mjs",
     "typecheck": "tsc --noEmit",
