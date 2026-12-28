@@ -2,7 +2,7 @@
 
 Maintenance Tickets is a maintenance incident tracker for the Fractal DTP-L2-2026 challenge. Reporters log problems with equipment or facilities and follow their own tickets. Operators manage assignments and move work through **Pending → In Progress → Resolved**. Each committed action records who performed it and what changed. MySQL transactions keep ticket status and history consistent if a write fails or two operators act at the same time.
 
-**Shared demo.** Anyone can switch between the four fictional identities. Use synthetic data only. The direct-entry workflow has been verified locally. Public deployment is pending.
+**Shared demo.** Anyone can switch between the four fictional identities. Use synthetic data only. [Open the live Railway demo](https://fractal-maintenance-tickets-production.up.railway.app/). No login is required.
 
 [Requirements](docs/requirements.md) · [API contract](docs/api/api-contract.md) · [Sequence](docs/diagrams/sequence.png) · [ERD](docs/diagrams/erd.png) · [Offline mockup](docs/mockups/prototype.pdf) · [Submission checklist](docs/submission-checklist.md)
 
@@ -137,7 +137,7 @@ npm test
 npm run build
 ```
 
-Local checks passed for 104 backend and 9 frontend tests. The live MySQL suite also verified session deadlines, concurrent transitions and rollback after a forced history failure.
+Local checks passed for 105 backend and 9 frontend tests. The live MySQL suite also verified session deadlines, concurrent transitions and rollback after a forced history failure.
 
 ### Optional integration checks
 
@@ -157,6 +157,8 @@ Edge verification with the direct-entry application covered full workflows at 14
 
 ## Deployment and limitations
 
-The intended Railway setup uses an Express service to serve the built React assets and API on one public HTTPS origin, plus a separate MySQL service over private networking. Static assets, same-origin API access, database TLS and session behavior must be verified on the deployed environment before publishing a live URL.
+The Railway deployment uses an Express service to serve the built React assets and API on one public HTTPS origin, plus a separate MySQL service over private networking. The live demo uses MySQL 9.7.4. Local development uses MySQL 8.4. The service connects over private DNS and verifies the server certificate against the volume-specific issuer and certificate name configured in DB_CA_DER_BASE64 and DB_TLS_NAME. Keep the database private. The application listens on the injected PORT.
+
+Public browser checks covered the full workflow at 1440 and 390 px, including a rejected status jump, reassignment, diagnosis validation, history and a comment after resolution. Reload and filtering passed at 1280, 768 and 360 px. Trial hosting is temporary.
 
 The contract uses unpaginated ticket lists for the demo and limits the notification bell to 20 eligible events. The bell reads committed history on demand, with no external delivery or read tracking.

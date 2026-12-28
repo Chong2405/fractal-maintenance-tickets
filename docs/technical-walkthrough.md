@@ -26,4 +26,4 @@ The procedure locks the ticket with `SELECT ... FOR UPDATE`, checks current stat
 
 **Why Node.js?** I chose Express for explicit middleware and a shared TypeScript toolchain with React. The brief listed .NET and Python. I understood from organizer guidance that the choice was flexible, though written approval remains unverified.
 
-**What remains unproven?** The local workflow passed on desktop and mobile with real MySQL. Public HTTPS, cloud database access and deployed cookies still need verification.
+**How was the deployment verified?** The [public application](https://fractal-maintenance-tickets-production.up.railway.app/) passed desktop and mobile workflows over HTTPS. Separate browser contexts checked secure cookies, switching, actor restrictions and persisted history after reload. Trial availability depends on remaining credits.

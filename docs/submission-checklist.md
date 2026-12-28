@@ -1,6 +1,6 @@
 # Maintenance Tickets release checklist
 
-Direct entry passed local checks with real MySQL. The public app URL and final submission receipt remain pending.
+Direct entry passed local checks with real MySQL. The public workflow passed on Railway. The submission receipt remains pending.
 
 ## Mandatory acceptance conditions
 
@@ -8,7 +8,7 @@ Section 8 of the challenge lists these conditions for admission to grading.
 
 - [ ] Submit every deliverable before the final deadline on Day 4.
 - [x] Confirm that the repository is public and accessible.
-- [ ] Confirm that the deployed application is accessible at a public URL.
+- [x] Confirm that the deployed application is accessible at a public URL.
 - [ ] Run the project locally by following the README.
 - [ ] Verify that code, commits, variable names and the README are in English.
 - [x] Include frontend, backend and stored procedure source in the repository.
@@ -23,7 +23,7 @@ Supply five URLs in this order. Verify each in a new browser profile. The applic
 | #   | Resource and local evidence                                                                                                                    | Intended public target and final check                                                                                                                                                                                        | Status               |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
 | 1   | Public repository URL · [Frontend](../frontend/), [backend](../backend/), [schema](../database/schema/), [procedures](../database/procedures/) | [Public repository](https://github.com/Chong2405/fractal-maintenance-tickets). Inspect source and clear, progressive English commits without signing in.                                                                      | Public page verified |
-| 2   | Deployed application URL · [Access instructions](../README.md)                                                                                 | Verify direct entry and all four choices                                                                                                                                                                                      | Pending              |
+| 2   | Deployed application URL · [Access instructions](../README.md)                                                                                 | [Live application](https://fractal-maintenance-tickets-production.up.railway.app/)                                                                                                                                            | Verified             |
 | 3   | Sequence diagram URL · [PNG](diagrams/sequence.png) · [Mermaid](diagrams/sequence.mmd)                                                         | [Public file](https://github.com/Chong2405/fractal-maintenance-tickets/blob/main/docs/diagrams/sequence.png). Trace the reporter and operator through frontend, API and database for creation, transition and history writes. | Public page verified |
 | 4   | Entity-relationship diagram URL · [PNG](diagrams/erd.png) · [Mermaid](diagrams/erd.mmd)                                                        | [Public file](https://github.com/Chong2405/fractal-maintenance-tickets/blob/main/docs/diagrams/erd.png). Inspect entities, fields, primary and foreign keys, and one ticket to many events and comments.                      | Public page verified |
 | 5   | Interface mockup URL · [PDF](mockups/prototype.pdf) · [Interactive prototype](mockups/index.html)                                              | [Public file](https://github.com/Chong2405/fractal-maintenance-tickets/blob/main/docs/mockups/prototype.pdf). Open creation, board, details, operator actions, history and responsive layouts.                                | Public page verified |
@@ -75,9 +75,9 @@ Local MySQL checks covered real sessions, rollback and concurrent writes. A pers
 
 ## Deployment readiness
 
-- [ ] Open the public HTTPS URL signed out. Check the frontend, refreshed routes, mobile controls and backend health.
-- [ ] Inspect sid cookie flags and verify switching and CSRF over public HTTPS.
-- [ ] Verify database connectivity, stored procedure execution and durable history through the full reporter and operator workflow. Refresh the browser and confirm saved state.
+- [x] Open the public HTTPS URL signed out. Check the frontend, refreshed routes, mobile controls and backend health.
+- [x] Inspect sid cookie flags and verify switching and CSRF over public HTTPS.
+- [x] Verify database connectivity, stored procedure execution and durable history through the full reporter and operator workflow. Refresh the browser and confirm saved state.
 
 ## Evaluation coverage
 
@@ -94,7 +94,7 @@ The base rubric totals **100 points** with a passing threshold of **70**. States
 | R2.7  | Separation of responsibilities              |       8 | Architecture, controllers, services and repositories                                 | Source reviewed                                |
 | R2.8  | Creation and transition sequence            |       8 | Sequence diagram                                                                     | Public PNG verified                            |
 | R2.9  | Ticket and history ERD                      |       6 | ERD and schema                                                                       | Public PNG verified                            |
-| R2.10 | Deployed public application                 |       8 | Signed-out URL and workflow                                                          | Deployment pending                             |
+| R2.10 | Deployed public application                 |       8 | Signed-out URL and workflow                                                          | Verified over HTTPS                            |
 | R2.11 | Public frontend, backend and procedures     |       4 | Repository and commit history                                                        | Public repository verified                     |
 | R2.12 | Clear README and English code               |       4 | Clean-checkout run and language review                                               | Builds passed. Fresh setup and English pending |
 |       | **Total**                                   | **100** |                                                                                      |                                                |

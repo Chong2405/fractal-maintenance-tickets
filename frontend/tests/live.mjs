@@ -241,7 +241,17 @@ async function workflow(width, compiled = false) {
     assert.equal((await history()).length, 3);
     step = "valid diagnosis";
     await page.getByLabel(/Diagnosis/).fill(diagnosis);
-    await button("Resolve Ticket").click();
+    // The draft contains the same text as the saved history entry.
+    await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/transitions") && response.status() === 200,
+      ),
+      button("Resolve Ticket").click(),
+    ]);
+    await page.getByLabel("Diagnosis", { exact: true }).waitFor({
+      state: "detached",
+    });
     await page.getByText(diagnosis).first().waitFor();
     await fit();
     assert.equal((await history()).length, 4);
