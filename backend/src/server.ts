@@ -29,9 +29,13 @@ function reportShutdownFailure() {
   process.exitCode = 1;
 }
 
-const server = app.listen(env.PORT, () => {
+function reportListening() {
   console.log(`API listening on port ${env.PORT}`);
-});
+}
+const server =
+  env.NODE_ENV === "production"
+    ? app.listen(env.PORT, reportListening)
+    : app.listen(env.PORT, "127.0.0.1", reportListening);
 let closing = false;
 
 function shutdown() {

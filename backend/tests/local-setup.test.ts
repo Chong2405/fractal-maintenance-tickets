@@ -29,3 +29,23 @@ it("refuses the live test runner without an independently verified CA", () => {
   expect(result.status).not.toBe(0);
   expect(result.stderr).toContain("FRACTAL_LOCAL_CA");
 });
+
+it("refuses the local launcher when required settings are missing", () => {
+  const env = { ...process.env };
+  for (const name of [
+    "DB_HOST",
+    "DB_PORT",
+    "DB_NAME",
+    "DB_USER",
+    "DB_PASSWORD",
+    "SESSION_SECRET",
+  ])
+    delete env[name];
+  const result = spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL("../scripts/start-local.mjs", import.meta.url))],
+    { env, encoding: "utf8", timeout: 10000 },
+  );
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain("Missing local settings");
+});
