@@ -352,3 +352,54 @@ it("allows retry when session proof cannot initially be loaded", async () => {
   );
   expect(proofs).toBe(2);
 });
+
+it("submits valid Unicode code point boundaries without UTF-16 truncation", async () => {
+  const symbol = String.fromCodePoint(0x1f600);
+  const expected = {
+    title: symbol.repeat(3),
+    assetCode: symbol,
+    description: symbol.repeat(10),
+  };
+  let payload: unknown;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/auth/me")
+        return Response.json({
+          id: 1,
+          displayName: "Alex Reed",
+          role: "REPORTER",
+        });
+      if (path === "/api/auth/csrf")
+        return Response.json({ csrfToken: "fixture-proof" });
+      if (path === "/api/tickets" && options?.method === "POST") {
+        payload = JSON.parse(String(options.body));
+        return Response.json({ id: 9 }, { status: 201 });
+      }
+      return Response.json([]);
+    }),
+  );
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText("Title"), {
+    target: { value: expected.title },
+  });
+  fireEvent.change(screen.getByLabelText("Equipment or asset code"), {
+    target: { value: expected.assetCode },
+  });
+  fireEvent.change(screen.getByLabelText("Description"), {
+    target: { value: expected.description },
+  });
+  await waitFor(() =>
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Create ticket",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Create ticket" }));
+  await screen.findByText("Ticket created.");
+  expect(payload).toEqual(expected);
+});
