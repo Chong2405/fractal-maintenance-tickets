@@ -92,6 +92,8 @@ try {
         return route.fulfill({ status: 201, json: event });
       }
       if (url.pathname === "/api/tickets/9/assignee") {
+        if (ticket.assignee?.id === operator.id)
+          return route.fulfill({ json: { changed: false, ticket } });
         ticket.assignee = operator;
         history.push({
           id: "2",
@@ -145,10 +147,26 @@ try {
       .getByRole("dialog", { name: "Filter tickets" })
       .getByRole("button", { name: "Cancel" })
       .click();
-    if (width < 1100)
+    if (width < 1100) {
       await page
         .getByRole("button", { name: "New ticket", exact: true })
         .click();
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.getAttribute("name")),
+        "title",
+      );
+      await page.keyboard.press("Escape");
+      await page
+        .getByRole("dialog", { name: "New ticket" })
+        .waitFor({ state: "detached" });
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.textContent?.trim()),
+        "New ticket",
+      );
+      await page
+        .getByRole("button", { name: "New ticket", exact: true })
+        .click();
+    }
     await page.getByRole("heading", { name: "New ticket" }).waitFor();
     await page.getByLabel("Title", { exact: true }).fill("Printer offline");
     await page.getByLabel("Equipment or asset code").fill("PR-101");
@@ -171,6 +189,11 @@ try {
     await page.getByRole("button", { name: "Assign operator" }).click();
     await page.getByLabel("Choose operator").selectOption("2");
     await page.getByRole("button", { name: "Confirm assignment" }).click();
+    await page.getByRole("button", { name: "Start Work" }).click();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByRole("button", { name: "Assign to me" }).click();
+    await page.getByText("Already assigned to this operator.").waitFor();
+    assert.equal(history.length, 2);
     await page.getByRole("button", { name: "Start Work" }).click();
     await page.getByRole("button", { name: "Confirm start" }).click();
     await page

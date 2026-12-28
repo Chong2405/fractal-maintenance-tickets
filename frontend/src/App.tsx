@@ -157,6 +157,7 @@ function Workspace() {
   const [showFilters, setShowFilters] = useState(false);
   const [filterTarget, setFilterTarget] = useState<"status" | "from">("status");
   const filterDialog = useRef<HTMLFormElement>(null);
+  const createDialog = useRef<HTMLFormElement>(null);
   const [retryRestore, setRetryRestore] = useState(0);
   const generation = useRef(0);
   const selectionGeneration = useRef(0);
@@ -323,6 +324,16 @@ function Workspace() {
       if (prior instanceof HTMLElement && prior.isConnected) prior.focus();
     };
   }, [showFilters, filterTarget]);
+  useEffect(() => {
+    if (!createOpen) return;
+    const prior = document.activeElement;
+    createDialog.current
+      ?.querySelector<HTMLInputElement>('input[name="title"]')
+      ?.focus();
+    return () => {
+      if (prior instanceof HTMLElement && prior.isConnected) prior.focus();
+    };
+  }, [createOpen]);
   useEffect(() => {
     if (!selectedId) return;
     const close = (event: KeyboardEvent) => {
@@ -845,9 +856,12 @@ function Workspace() {
           <div className="flex flex-wrap gap-5">
             {user.role === "REPORTER" && (
               <form
+                ref={createDialog}
                 className={`creation-form ${createOpen ? "is-open" : ""}`}
                 role={createOpen ? "dialog" : undefined}
                 aria-label={createOpen ? "New ticket" : undefined}
+                aria-modal={createOpen ? true : undefined}
+                onKeyDown={createOpen ? trapDialogFocus : undefined}
                 onSubmit={(e) => void handleSubmit(create)(e)}
                 noValidate
               >
