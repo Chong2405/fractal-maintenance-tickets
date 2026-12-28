@@ -14,6 +14,7 @@ declare module "express-session" {
     csrfToken?: string;
     authentication?: {
       userId: number;
+      demoKey?: string;
       idleUntil: number;
       absoluteUntil: number;
     };
@@ -74,7 +75,7 @@ export async function createSessionStore(pool: Pool) {
   return {
     store,
     async renew(sessionId: string, now: number): Promise<boolean> {
-      // Update only a still-valid row. A concurrent logout cannot be undone by this write.
+      // Update only a still-valid row. A concurrent identity change cannot be undone by this write.
       // The existing pool uses mysql2's default FOUND_ROWS flag so equal timestamps still match.
       const [result] = await pool.execute<ResultSetHeader>(
         `

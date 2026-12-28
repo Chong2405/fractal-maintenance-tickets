@@ -9,7 +9,6 @@ import process from "node:process";
 import console from "node:console";
 import { Buffer } from "node:buffer";
 import { createConnection, createPool } from "mysql2/promise";
-import { argon2id, hash } from "argon2";
 import request from "supertest";
 
 const caPath = process.env.FRACTAL_LOCAL_CA;
@@ -27,7 +26,6 @@ const suffix = randomBytes(8).toString("hex");
 const schema = "fractal_l2_test_" + suffix;
 const account = "fr_test_" + suffix;
 const runtimePassword = randomBytes(32).toString("hex");
-const fixturePassword = randomBytes(20).toString("hex");
 const sessionSecret = randomBytes(32).toString("hex");
 const options = {
   host: "localhost",
@@ -89,15 +87,17 @@ try {
       sql.replace(/^DELIMITER .*$/gm, "").replace(/END\$\$/, "END"),
     );
   }
-  const encoded = await hash(fixturePassword, { type: argon2id });
-  await admin.execute(
-    "INSERT INTO users (display_name,email,password_hash,role) VALUES (?, ?, ?, ?)",
-    ["Reporter", "reporter@example.test", encoded, "REPORTER"],
-  );
-  await admin.execute(
-    "INSERT INTO users (display_name,email,password_hash,role) VALUES (?, ?, ?, ?)",
-    ["Operator", "operator@example.test", encoded, "OPERATOR"],
-  );
+  for (const [name, key, role] of [
+    ["Reporter", "alex", "REPORTER"],
+    ["Operator", "jordan", "OPERATOR"],
+    ["Morgan", "morgan", "OPERATOR"],
+    ["Casey", "casey", "REPORTER"],
+  ]) {
+    await admin.execute(
+      "INSERT INTO users (display_name,email,password_hash,role) VALUES (?, ?, ?, ?)",
+      [name, key + "@example.test", "disabled", role],
+    );
+  }
   await admin.query("CREATE USER ?@'127.0.0.1' IDENTIFIED BY ?", [
     account,
     runtimePassword,
@@ -156,19 +156,26 @@ try {
     server.once("error", fail).listen(0, "127.0.0.1", ok),
   );
   stage = "session and workflow";
-  async function signIn(email) {
+  async function choose(identity) {
     const agent = request.agent(server);
-    const anon = await agent.get("/api/auth/csrf").expect(200);
-    await agent
-      .post("/api/auth/login")
-      .set("X-CSRF-Token", anon.body.csrfToken)
-      .send({ email, password: fixturePassword })
+    const first = await agent.get("/api/demo/session").expect(200);
+    const prior = await agent
+      .put("/api/demo/identity")
+      .set("X-CSRF-Token", first.body.csrfToken)
+      .send({ identity: "casey" })
       .expect(200);
-    await agent.get("/api/auth/me").expect(200);
-    const proof = await agent.get("/api/auth/csrf").expect(200);
-    return { agent, token: proof.body.csrfToken, stale: anon.body.csrfToken };
+    const selected = await agent
+      .put("/api/demo/identity")
+      .set("X-CSRF-Token", prior.body.csrfToken)
+      .send({ identity })
+      .expect(200);
+    return {
+      agent,
+      token: selected.body.csrfToken,
+      stale: prior.body.csrfToken,
+    };
   }
-  const reporter = await signIn("reporter@example.test");
+  const reporter = await choose("alex");
   await reporter.agent
     .post("/api/tickets")
     .set("X-CSRF-Token", reporter.stale)
@@ -190,12 +197,12 @@ try {
   const id = created.body.id;
   assert.equal(created.body.status, "PENDING");
   assert.equal(created.body.assignee, null);
-  const operator = await signIn("operator@example.test");
+  const operator = await choose("jordan");
   await operator.agent
-    .post("/api/auth/login")
+    .put("/api/demo/identity")
     .set("X-CSRF-Token", operator.token)
-    .send({ email: "operator@example.test", password: fixturePassword })
-    .expect(409);
+    .send({ identity: "jordan" })
+    .expect(200);
   await operator.agent
     .put(`/api/tickets/${id}/assignee`)
     .set("X-CSRF-Token", operator.token)
@@ -290,30 +297,35 @@ try {
     .expect(200);
   assert.equal(rollbackHistory.body.length, 2);
   await reporter.agent
-    .post("/api/auth/logout")
+    .put("/api/demo/identity")
     .set("X-CSRF-Token", reporter.token)
-    .expect(204);
-  await reporter.agent.get("/api/auth/me").expect(401);
+    .send({ identity: "casey" })
+    .expect(200);
+  await reporter.agent
+    .put("/api/demo/identity")
+    .set("X-CSRF-Token", reporter.token)
+    .send({ identity: "alex" })
+    .expect(403);
   stage = "session deadlines";
   const minute = 60000;
-  const idle = await signIn("reporter@example.test");
+  const idle = await choose("alex");
   clock += 29 * minute;
-  await idle.agent.get("/api/auth/me").expect(200);
+  await idle.agent.get("/api/tickets").expect(200);
   clock += 29 * minute;
-  await idle.agent.get("/api/auth/me").expect(200);
+  await idle.agent.get("/api/tickets").expect(200);
   clock += 30 * minute;
-  await idle.agent.get("/api/auth/me").expect(401);
+  await idle.agent.get("/api/tickets").expect(401);
   // Start a new fixture aligned with the adapter clock before advancing time.
   clock = Date.now();
-  const absolute = await signIn("operator@example.test");
+  const absolute = await choose("jordan");
   for (let i = 0; i < 23; i++) {
     clock += 20 * minute;
-    await absolute.agent.get("/api/auth/me").expect(200);
+    await absolute.agent.get("/api/tickets").expect(200);
   }
   clock += 20 * minute - 1;
-  await absolute.agent.get("/api/auth/me").expect(200);
+  await absolute.agent.get("/api/tickets").expect(200);
   clock += 1;
-  await absolute.agent.get("/api/auth/me").expect(401);
+  await absolute.agent.get("/api/tickets").expect(401);
   console.log(
     "Restricted TLS, real sessions and the four-event workflow passed.",
   );

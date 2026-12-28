@@ -31,24 +31,29 @@ try {
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
       const method = route.request().method();
-      if (url.pathname === "/api/auth/me")
+      if (
+        url.pathname === "/api/demo/session" ||
+        url.pathname === "/api/demo/identity"
+      ) {
+        const roster = {
+          alex: reporter,
+          casey: { id: 4, displayName: "Casey Park", role: "REPORTER" },
+          jordan: operator,
+          morgan: nextOperator,
+        };
+        if (method === "PUT")
+          actor = roster[route.request().postDataJSON().identity];
         return route.fulfill({
-          status: 401,
-          json: { error: "Authentication required" },
+          json: {
+            user: actor,
+            identities: Object.entries(roster).map(([key, user]) => ({
+              ...user,
+              key,
+            })),
+            csrfToken: "browser-fixture",
+          },
         });
-      if (url.pathname === "/api/auth/csrf")
-        return route.fulfill({ json: { csrfToken: "browser-fixture" } });
-      if (url.pathname === "/api/auth/login") {
-        const email = route.request().postDataJSON().email;
-        actor = email.startsWith("jordan")
-          ? operator
-          : email.startsWith("morgan")
-            ? nextOperator
-            : reporter;
-        return route.fulfill({ json: actor });
       }
-      if (url.pathname === "/api/auth/logout")
-        return route.fulfill({ status: 204 });
       if (url.pathname === "/api/operators")
         return route.fulfill({ json: [operator, nextOperator] });
       if (url.pathname === "/api/notifications")
@@ -150,15 +155,15 @@ try {
         `${label} accessibility issues at ${width}px`,
       );
     }
-    await page.getByLabel("Email").waitFor();
-    await checkAccessibility("Sign in");
-    if (width === 1440 || width === 390)
-      await page.screenshot({
-        path: join(tmpdir(), `fractal-login-${width}.png`),
-      });
-    await page.getByLabel("Email").fill("alex@example.test");
-    await page.getByLabel("Password").fill("fixture");
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    async function choose(key) {
+      await Promise.all([
+        page.waitForEvent("load"),
+        page.getByLabel("Viewing as").selectOption(key),
+      ]);
+      await page.getByLabel("Viewing as").waitFor();
+    }
+    await page.getByLabel("Viewing as").waitFor();
+    await checkAccessibility("Direct entry");
     await page.getByRole("button", { name: "Date range" }).click();
     await page.getByRole("dialog", { name: "Filter tickets" }).waitFor();
     assert.equal(
@@ -212,12 +217,7 @@ try {
       await page.screenshot({
         path: join(tmpdir(), `fractal-reporter-${width}.png`),
       });
-    if (width < 760)
-      await page.getByRole("button", { name: "Account menu" }).click();
-    await page.getByRole("button", { name: "Sign Out" }).click();
-    await page.getByLabel("Email").fill("jordan@example.test");
-    await page.getByLabel("Password").fill("fixture");
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await choose("jordan");
     await page.getByRole("button", { name: /Printer offline/ }).click();
     await page.getByRole("button", { name: "Assign operator" }).click();
     await checkAccessibility("Assignment dialog");
@@ -259,12 +259,7 @@ try {
       await page.evaluate(() => document.activeElement?.textContent?.trim()),
       "All tickets",
     );
-    if (width < 760)
-      await page.getByRole("button", { name: "Account menu" }).click();
-    await page.getByRole("button", { name: "Sign Out" }).click();
-    await page.getByLabel("Email").fill("alex@example.test");
-    await page.getByLabel("Password").fill("fixture");
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await choose("alex");
     await page.getByRole("button", { name: /Notifications/ }).click();
     await page
       .getByRole("button", { name: /STATUS CHANGED/ })
@@ -284,12 +279,7 @@ try {
       .click();
     ticket = { ...ticket, status: "PENDING", assignee: operator };
     history.length = 0;
-    if (width < 760)
-      await page.getByRole("button", { name: "Account menu" }).click();
-    await page.getByRole("button", { name: "Sign Out" }).click();
-    await page.getByLabel("Email").fill("jordan@example.test");
-    await page.getByLabel("Password").fill("fixture");
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await choose("jordan");
     await page.getByRole("button", { name: /Printer offline/ }).click();
     await page.getByRole("button", { name: "Assign operator" }).click();
     await page.getByLabel("Choose operator").selectOption("3");
@@ -303,12 +293,7 @@ try {
       .getByRole("dialog", { name: "Ticket details" })
       .getByRole("button", { name: "Close" })
       .click();
-    if (width < 760)
-      await page.getByRole("button", { name: "Account menu" }).click();
-    await page.getByRole("button", { name: "Sign Out" }).click();
-    await page.getByLabel("Email").fill("morgan@example.test");
-    await page.getByLabel("Password").fill("fixture");
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await choose("morgan");
     await page.getByRole("button", { name: /Printer offline/ }).click();
     await page.getByRole("button", { name: "Start Work" }).waitFor();
     console.log(`Browser fixture passed at ${width}px`);

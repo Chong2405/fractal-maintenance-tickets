@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { setDefaultResultOrder } from "node:dns";
 import { createConnection } from "mysql2/promise";
-import { argon2id, hash } from "argon2";
 
 // Administrator credentials are read only from a masked prompt piped to stdin.
 // The supplied CA must be independently obtained from the local installation.
@@ -40,9 +39,6 @@ const schema = "fractal_l2_dev_" + suffix;
 const account = "fr_l2_" + suffix;
 const runtimePassword = randomBytes(32).toString("hex");
 const sessionSecret = randomBytes(32).toString("hex");
-const demoPasswords = Array.from({ length: 4 }, () =>
-  randomBytes(20).toString("hex"),
-);
 setDefaultResultOrder("ipv4first");
 const connectionOptions = {
   host: "localhost",
@@ -118,9 +114,6 @@ try {
     `DB_PASSWORD=${runtimePassword}`,
     `SESSION_SECRET=${sessionSecret}`,
     `NODE_EXTRA_CA_CERTS="${caPath.replaceAll("\\", "/")}"`,
-    ...["ALEX", "CASEY", "JORDAN", "MORGAN"].map(
-      (name, index) => `DEMO_${name}_PASSWORD=${demoPasswords[index]}`,
-    ),
   ];
   await writeFile(envPath, lines.join("\n") + "\n", { encoding: "utf8" });
 
@@ -164,12 +157,7 @@ try {
   for (let i = 0; i < users.length; i++) {
     const [result] = await admin.execute(
       "INSERT INTO users (display_name,email,password_hash,role) VALUES (?, ?, ?, ?)",
-      [
-        users[i][0],
-        users[i][1],
-        await hash(demoPasswords[i], { type: argon2id }),
-        users[i][2],
-      ],
+      [users[i][0], users[i][1], "disabled", users[i][2]],
     );
     ids.push(result.insertId);
   }

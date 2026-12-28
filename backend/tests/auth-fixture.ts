@@ -1,10 +1,9 @@
 import type { Database } from "../src/repositories/database.ts";
 import { createHash } from "node:crypto";
-import { argon2id, hash } from "argon2";
 import session from "express-session";
 import request from "supertest";
 import type { Response } from "supertest";
-import { beforeAll, vi } from "vitest";
+import { vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { idleTimeout, sessionMiddleware } from "../src/config/session.ts";
 import type { User } from "../src/types/tickets.ts";
@@ -14,14 +13,7 @@ const reporter: User = { id: 1, displayName: "Reporter", role: "REPORTER" };
 const operator: User = { id: 2, displayName: "Operator", role: "OPERATOR" };
 const reporterEmail = "reporter@example.invalid";
 const operatorEmail = "operator@example.invalid";
-const password = "synthetic fixture only";
 const minute = 60_000;
-let passwordHash: string;
-
-beforeAll(async () => {
-  passwordHash = await hash(password, { type: argon2id });
-});
-
 function setup(
   production = false,
   trustedProxies: string[] = [],
@@ -52,19 +44,33 @@ function setup(
     }
   }
   const store = new TestStore();
-  const findForAuthentication = vi.fn(async (email: string) => {
-    const user =
-      email === reporterEmail
-        ? reporter
-        : email === operatorEmail
-          ? operator
-          : null;
-    return user ? { user, passwordHash } : null;
-  });
   const users = {
-    findForAuthentication,
-    findById: async (id: number) =>
-      [reporter, operator].find((user) => user.id === id) ?? null,
+    listDemoUsers: async () => [
+      {
+        id: 1,
+        display_name: "Reporter",
+        email: "alex@example.test",
+        role: "REPORTER" as const,
+      },
+      {
+        id: 2,
+        display_name: "Operator",
+        email: "jordan@example.test",
+        role: "OPERATOR" as const,
+      },
+      {
+        id: 3,
+        display_name: "Morgan",
+        email: "morgan@example.test",
+        role: "OPERATOR" as const,
+      },
+      {
+        id: 4,
+        display_name: "Casey",
+        email: "casey@example.test",
+        role: "REPORTER" as const,
+      },
+    ],
   };
   const renew = vi.fn(async (id: string, now: number) => {
     const auth = rows.get(id)?.authentication;
@@ -85,7 +91,6 @@ function setup(
     rows,
     store,
     renew,
-    findForAuthentication,
     fail,
     advance: (ms: number) => {
       time += ms;
@@ -95,7 +100,7 @@ function setup(
 
 type Fixture = ReturnType<typeof setup>;
 type Proof = { cookie: string; token: string };
-const base = "/api/auth";
+const base = "/api/demo";
 function cookies(response: Response): string[] {
   const header: unknown = response.headers["set-cookie"];
   return Array.isArray(header) ? header : [];
@@ -106,7 +111,7 @@ function sid(response: Response) {
   return cookie;
 }
 async function csrf(f: Fixture, cookie?: string): Promise<Proof> {
-  const get = request(f.app).get(base + "/csrf");
+  const get = request(f.app).get(base + "/session");
   if (cookie) get.set("Cookie", cookie);
   const response = await get.expect(200).expect("Cache-Control", "no-store");
   const token: unknown = response.body.csrfToken;
@@ -118,52 +123,35 @@ async function csrf(f: Fixture, cookie?: string): Promise<Proof> {
     token,
   };
 }
-function login(
-  f: Fixture,
-  p: Proof,
-  body: object = { email: reporterEmail, password },
-) {
+function select(f: Fixture, p: Proof, identity: string) {
   return request(f.app)
-    .post(base + "/login")
+    .put(base + "/identity")
     .set("Cookie", p.cookie)
     .set("X-CSRF-Token", p.token)
-    .send(body);
+    .send({ identity });
 }
-function me(f: Fixture, cookie: string) {
-  return request(f.app)
-    .get(base + "/me")
-    .set("Cookie", cookie);
+async function chooseActor(f: Fixture, email = reporterEmail) {
+  const first = await csrf(f);
+  const prior = await select(f, first, "casey").expect(200);
+  const anon = await csrf(f, sid(prior));
+  const result = await select(
+    f,
+    anon,
+    email === operatorEmail ? "jordan" : "alex",
+  ).expect(200);
+  return { anon, result, active: await csrf(f, sid(result)) };
 }
-function logout(f: Fixture, p: Proof) {
-  return request(f.app)
-    .post(base + "/logout")
-    .set("Cookie", p.cookie)
-    .set("X-CSRF-Token", p.token);
-}
-async function signIn(f: Fixture, email = reporterEmail) {
-  const anon = await csrf(f);
-  const result = await login(f, anon, { email, password })
-    .expect(200)
-    .expect("Cache-Control", "no-store");
-  const cookie = sid(result);
-  return { anon, result, active: await csrf(f, cookie) };
-}
-
 export {
   type Fixture,
   minute,
   reporter,
   operator,
-  reporterEmail,
   operatorEmail,
-  password,
   setup,
   cookies,
   sid,
   csrf,
-  login,
-  logout,
-  me,
-  signIn,
+  select,
+  chooseActor,
   base,
 };

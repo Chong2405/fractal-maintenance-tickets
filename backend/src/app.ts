@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import type { Database } from "./repositories/database.ts";
 import { ticketRouter } from "./routes/tickets.ts";
 import express, { type RequestHandler } from "express";
@@ -53,15 +54,25 @@ export function createApp(auth?: AuthOptions) {
       );
     }
     app.use(
-      "/api/auth",
+      "/api/demo",
       noStore,
       express.json(),
       auth.session,
-      authRouter(service, auth.production),
+      authRouter(service),
     );
   }
   app.use(express.json());
   app.use("/api", api);
+  if (auth?.production) {
+    const assets = fileURLToPath(
+      new URL("../../frontend/dist/", import.meta.url),
+    );
+    const serve = express.static(assets, { redirect: false });
+    app.use((req, res, next) => {
+      if (/^\/api(?:\/|$)/i.test(req.path)) return next();
+      serve(req, res, next);
+    });
+  }
   app.use(notFound);
   app.use(handleError);
   return app;

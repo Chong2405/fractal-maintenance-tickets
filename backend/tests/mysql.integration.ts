@@ -28,15 +28,7 @@ async function run(pool: Pool) {
   const second = await users.findById(4);
   assert.ok(owner && other && first && second);
   assert.deepEqual(Object.keys(owner).sort(), ["displayName", "id", "role"]);
-  assert.deepEqual(await users.findForAuthentication("owner@example.invalid"), {
-    user: owner,
-    passwordHash: "invalid-hash",
-  });
   assert.deepEqual(await users.listOperators(), [first, second]);
-  assert.equal(
-    await users.findForAuthentication("unknown@example.invalid"),
-    null,
-  );
 
   stage = "creation and ticket visibility";
   const input = {

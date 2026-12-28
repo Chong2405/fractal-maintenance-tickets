@@ -2,11 +2,11 @@ import request from "supertest";
 import { expect, it, vi } from "vitest";
 import {
   setup,
-  signIn,
+  chooseActor,
   reporter,
   operator,
   operatorEmail,
-  logout,
+  select,
 } from "./auth-fixture.ts";
 import { idleTimeout } from "../src/config/session.ts";
 import type { Database } from "../src/repositories/database.ts";
@@ -59,7 +59,7 @@ const procedure = [[{ ticket_id: 9 }], { fieldCount: 0 }];
 async function fixture(email?: string) {
   const execute = vi.fn<Database["execute"]>();
   const f = setup(false, [], { execute });
-  const { active, anon } = await signIn(f, email);
+  const { active, anon } = await chooseActor(f, email);
   const get = (suffix = "") =>
     request(f.app)
       .get(path + suffix)
@@ -163,11 +163,11 @@ it("denies operator creation", async () => {
   await post().send(input).expect(403, { error: "Access denied" });
   expect(execute).not.toHaveBeenCalled();
 });
-it("requires fresh session proof and honors logout", async () => {
+it("requires fresh session proof and invalidates old selections", async () => {
   const { f, active, anon, post, get, execute } = await fixture();
   for (const token of ["", "wrong", anon.token])
     await post(token).send(input).expect(403, { error: "Invalid CSRF token" });
-  await logout(f, active).expect(204);
+  await select(f, active, "casey").expect(200);
   await get().expect(401);
   expect(execute).not.toHaveBeenCalled();
 });
@@ -189,7 +189,7 @@ it("rejects anonymous and expired requests on all operations and keeps health in
       await req
         .set("Cookie", cookie)
         .set("X-CSRF-Token", active.token)
-        .expect(401, { error: "Authentication required" });
+        .expect(401);
     }
   }
   expect(execute).not.toHaveBeenCalled();

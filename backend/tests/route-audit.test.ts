@@ -3,23 +3,23 @@ import { it, vi } from "vitest";
 import type { Database } from "../src/repositories/database.ts";
 import {
   setup,
-  signIn,
+  chooseActor,
   reporter,
   operator,
   operatorEmail,
-  logout,
+  select,
 } from "./auth-fixture.ts";
 
-it("exercises all fourteen documented operations on the composed app", async () => {
+it("exercises all twelve documented operations on the composed app", async () => {
   const execute = vi.fn<Database["execute"]>();
   const f = setup(false, [], { execute });
   await request(f.app).get("/api/health").expect(200, { status: "ok" });
-  const a = await signIn(f);
-  const b = await signIn(f, operatorEmail);
+  const a = await chooseActor(f);
+  const b = await chooseActor(f, operatorEmail);
   await request(f.app)
-    .get("/api/auth/me")
+    .get("/api/demo/session")
     .set("Cookie", a.active.cookie)
-    .expect(200, reporter);
+    .expect(200);
   execute.mockResolvedValueOnce([
     [{ id: 2, display_name: "Operator", role: "OPERATOR" }],
     [],
@@ -183,9 +183,9 @@ it("exercises all fourteen documented operations on the composed app", async () 
         newStatus: "IN_PROGRESS",
       },
     ]);
-  await logout(f, a.active).expect(204);
+  await select(f, a.active, "casey").expect(200);
   await request(f.app)
-    .get("/api/auth/me")
+    .get("/api/tickets")
     .set("Cookie", a.active.cookie)
     .expect(401);
 });

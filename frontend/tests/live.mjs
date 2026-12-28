@@ -78,7 +78,7 @@ async function workflow(width, compiled = false) {
     method = data ? "POST" : "GET",
   ) {
     const headers = {};
-    if (data) headers["X-CSRF-Token"] = (await api("/auth/csrf")).csrfToken;
+    if (data) headers["X-CSRF-Token"] = (await api("/demo/session")).csrfToken;
     const r = await context.request.fetch(origin + "/api" + path, {
       method,
       data,
@@ -88,31 +88,31 @@ async function workflow(width, compiled = false) {
     assert.equal(r.status(), expected, path);
     if (expected === 200 || expected === 201) return r.json();
   }
-  async function login(name) {
-    step = width + " login " + name;
-    await fill("Email", name + "@example.test");
-    await fill("Password", env["DEMO_" + name.toUpperCase() + "_PASSWORD"]);
-    await button("Sign in").click();
+  async function choose(name) {
+    step = width + " choose " + name;
+    if (await button("Close").isVisible()) await button("Close").click();
+    const selector = page.getByLabel("Viewing as");
+    if ((await selector.inputValue()) !== name) {
+      const old = (await context.cookies()).find((c) => c.name === "sid");
+      assert.ok(old?.httpOnly);
+      await Promise.all([
+        page.waitForEvent("load"),
+        selector.selectOption(name),
+      ]);
+      await selector.waitFor();
+      const r = await fetch(origin + "/api/tickets", {
+        headers: { cookie: "sid=" + old.value },
+      });
+      assert.equal(r.status, 401);
+    }
     await button("All statuses").waitFor();
     await fit();
-    return api("/auth/me");
-  }
-  async function logout() {
-    const old = (await context.cookies()).find((c) => c.name === "sid");
-    assert.ok(old?.httpOnly);
-    if (await button("Close").isVisible()) await button("Close").click();
-    if (width < 760) await button(/Account menu/).click();
-    await button("Sign Out").click();
-    await page.getByLabel("Email").waitFor();
-    const r = await fetch(origin + "/api/auth/me", {
-      headers: { cookie: "sid=" + old.value },
-    });
-    assert.equal(r.status, 401);
+    return (await api("/demo/session")).user;
   }
   step = width + " load";
   assert.deepEqual(await api("/health"), { status: "ok" });
   await page.goto(origin);
-  const alex = await login("alex");
+  const alex = await choose("alex");
   if (compiled || ![1440, 390].includes(width)) {
     await page.reload();
     await button("All statuses").waitFor();
@@ -128,7 +128,7 @@ async function workflow(width, compiled = false) {
     await button(new RegExp(title)).click();
     await visible("Confirmed sensor recovery");
     await fit();
-    await logout();
+
     console.log(
       width,
       compiled ? "preview" : "dev",
@@ -166,7 +166,7 @@ async function workflow(width, compiled = false) {
     stop();
     await start();
   }
-  assert.deepEqual(await api("/auth/me"), alex);
+  assert.deepEqual((await api("/demo/session")).user, alex);
   assert.deepEqual(await api(path), ticket);
   assert.deepEqual(await history(), initial);
   await page.reload();
@@ -183,16 +183,16 @@ async function workflow(width, compiled = false) {
         description: "Synthetic operator handoff check.",
       }));
   }
-  await logout();
-  await login("casey");
+
+  await choose("casey");
   step = "reporter privacy";
   assert.ok(!(await api("/tickets")).some((t) => t.id === ticket.id));
   assert.equal(await card.count(), 0);
   await api(path, 404);
   await api(path + "/history", 404);
   await api(path + "/comments", 404, { comment: "Unauthorized" });
-  await logout();
-  const jordan = await login("jordan");
+
+  const jordan = await choose("jordan");
   step = "assignment";
   if (handoff) {
     const morgan = (await api("/operators")).find(
@@ -257,9 +257,9 @@ async function workflow(width, compiled = false) {
   );
   assert.equal(four[2].comment, "Checking sensor");
   assert.equal(four[3].diagnosis, diagnosis);
-  await logout();
+
   if (handoff) {
-    await login("morgan");
+    await choose("morgan");
     assert.equal(
       (await api("/tickets/" + handoff.id)).assignee.displayName,
       "Morgan Lee",
@@ -267,9 +267,8 @@ async function workflow(width, compiled = false) {
     assert.ok(
       (await api("/notifications")).some((e) => e.ticketId === handoff.id),
     );
-    await logout();
   }
-  await login("alex");
+  await choose("alex");
   step = "notifications";
   assert.equal(
     (await api("/notifications")).filter((e) => e.ticketId === ticket.id)
@@ -322,7 +321,7 @@ async function workflow(width, compiled = false) {
     [ticket.id],
   );
   assert.deepEqual(stored, [{ status: "RESOLVED", assignee_id: jordan.id }]);
-  await logout();
+
   await context.close();
   console.log(width, "lifecycle and SQL comparison passed");
 }

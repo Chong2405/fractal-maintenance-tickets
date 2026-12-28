@@ -17,7 +17,6 @@ export type Actor = { id: number; role: Role };
 export type User = Actor & { displayName: string };
 export type Operator = User & { role: "OPERATOR" };
 export type Reporter = User & { role: "REPORTER" };
-export type AuthenticationRecord = { user: User; passwordHash: string };
 export type CreateTicket = {
   title: string;
   assetCode: string;

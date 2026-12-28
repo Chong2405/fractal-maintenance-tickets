@@ -2,7 +2,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import {
@@ -107,12 +106,17 @@ export function App() {
   );
 }
 
+type DemoSession = {
+  user: User;
+  identities: (User & { key: string })[];
+  csrfToken: string;
+};
+
 function Workspace() {
   const queries = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [identities, setIdentities] = useState<DemoSession["identities"]>([]);
   const [token, setToken] = useState("");
   const [message, setMessage] = useState("");
   const [tickets, setTickets] = useState<Ticket[]>([]);
@@ -141,14 +145,12 @@ function Workspace() {
   const [comment, setComment] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
   const [busy, setBusy] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
   const [statusFilter, setStatusFilter] = useState("");
   const [from, setFrom] = useState("");
   const [before, setBefore] = useState("");
   const [applied, setApplied] = useState({ status: "", from: "", before: "" });
   const [notifications, setNotifications] = useState<Event[]>([]);
   const [showBell, setShowBell] = useState(false);
-  const [showAccount, setShowAccount] = useState(false);
   const [tab, setTab] = useState("PENDING");
   const [startNote, setStartNote] = useState("");
   const [showStart, setShowStart] = useState(false);
@@ -159,13 +161,11 @@ function Workspace() {
   const [filterTarget, setFilterTarget] = useState<"status" | "from">("status");
   const filterDialog = useRef<HTMLFormElement>(null);
   const createDialog = useRef<HTMLFormElement>(null);
-  const [retryRestore, setRetryRestore] = useState(0);
   const [workspaceRetry, setWorkspaceRetry] = useState(0);
   const generation = useRef(0);
   const selectionGeneration = useRef(0);
   const drawer = useRef<HTMLElement>(null);
   const boardHeading = useRef<HTMLHeadingElement>(null);
-  const emailInput = useRef<HTMLInputElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   function showError(error: unknown) {
     if (!(error instanceof StaleRequest))
@@ -180,39 +180,12 @@ function Workspace() {
         .json()
         .catch(() => ({ error: "Request failed" }))) as { error: string };
       if (current !== generation.current) throw new StaleRequest();
-      if (
-        response.status === 401 &&
-        path !== "/auth/login" &&
-        path !== "/auth/me"
-      ) {
+      if (response.status === 401 || error.error === "Invalid CSRF token") {
         generation.current++;
-        void queries.cancelQueries();
         queries.clear();
         setUser(null);
-        setTickets([]);
-        setSelected(null);
-        setEvents([]);
-        setToken("");
-        setOperators([]);
-        setNotifications([]);
-        reset();
-        setComment("");
-        setDiagnosis("");
-        setStatusFilter("");
-        setFrom("");
-        setBefore("");
-        setApplied({ status: "", from: "", before: "" });
-        setShowBell(false);
-        setShowAccount(false);
-        setShowFilters(false);
-        setShowStart(false);
-        setShowAssign(false);
-        setStartNote("");
-        setAssigneeChoice("");
-        setPassword("");
-        setCreateOpen(false);
-        setMessage("Your session has expired. Please sign in again.");
-        throw new Error("Your session has expired. Please sign in again.");
+        window.location.reload();
+        throw new StaleRequest();
       }
       throw new ApiError(response.status, error.error);
     }
@@ -221,33 +194,17 @@ function Workspace() {
     if (current !== generation.current) throw new StaleRequest();
     return data;
   }
-  async function proof() {
-    const p = await api<{ csrfToken: string }>("/auth/csrf");
-    setToken(p.csrfToken);
-    return p.csrfToken;
-  }
   async function write<T>(
     path: string,
     method: string,
     body: object,
     csrf = token,
   ) {
-    try {
-      return await api<T>(path, {
-        method,
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(body),
-      });
-    } catch (error) {
-      if (error instanceof Error && error.message === "Invalid CSRF token") {
-        await proof();
-        throw new Error(
-          "Your security token was refreshed. Please submit again.",
-          { cause: error },
-        );
-      }
-      throw error;
-    }
+    return await api<T>(path, {
+      method,
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify(body),
+    });
   }
   async function refresh(clear = false, filters = applied) {
     const current = generation.current;
@@ -359,14 +316,6 @@ function Workspace() {
   }, [selectedId, showStart, showAssign]);
   useEffect(() => {
     if (
-      !loading &&
-      !user &&
-      message === "Your session has expired. Please sign in again."
-    )
-      emailInput.current?.focus();
-  }, [loading, user, message]);
-  useEffect(() => {
-    if (
       ![
         "Ticket created.",
         "Changes saved.",
@@ -379,13 +328,29 @@ function Workspace() {
   }, [message]);
   useEffect(() => {
     let alive = true;
-    fetch("/api/auth/me")
-      .then(async (r) => {
-        if (r.ok) {
-          const u = (await r.json()) as User;
-          if (alive) setUser(u);
-        } else if (r.status !== 401)
-          throw new Error("Unable to restore session");
+    const controller = new AbortController();
+    const channel =
+      typeof BroadcastChannel === "function"
+        ? new BroadcastChannel("demo-selection")
+        : null;
+    const restorePage = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", restorePage);
+    if (channel) channel.onmessage = () => window.location.reload();
+    Promise.resolve()
+      .then(async () => {
+        if (!alive) return;
+        const response = await fetch("/api/demo/session", {
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Demo unavailable");
+        const data = (await response.json()) as DemoSession;
+        if (alive) {
+          setToken(data.csrfToken);
+          setIdentities(data.identities);
+          setUser(data.user);
+        }
       })
       .catch(() => {
         if (alive) setMessage("Unable to connect. Please try again.");
@@ -395,39 +360,19 @@ function Workspace() {
       });
     return () => {
       alive = false;
+      controller.abort();
+      window.removeEventListener("pageshow", restorePage);
+      channel?.close();
     };
-  }, [retryRestore]);
+  }, []);
   useEffect(() => {
     if (!user) return;
     let alive = true;
     async function load<T>(path: string): Promise<T> {
       const response = await fetch("/api" + path);
       if (response.status === 401 && alive) {
-        generation.current++;
-        queries.clear();
         setUser(null);
-        setToken("");
-        setTickets([]);
-        selectionGeneration.current++;
-        setSelected(null);
-        setEvents([]);
-        setOperators([]);
-        setNotifications([]);
-        reset();
-        setComment("");
-        setDiagnosis("");
-        setStatusFilter("");
-        setFrom("");
-        setBefore("");
-        setApplied({ status: "", from: "", before: "" });
-        setShowBell(false);
-        setShowAccount(false);
-        setShowFilters(false);
-        setShowStart(false);
-        setShowAssign(false);
-        setStartNote("");
-        setCreateOpen(false);
-        throw new Error("Your session has expired. Please sign in again.");
+        throw new Error("Unable to connect. Please try again.");
       }
       if (!response.ok) throw new Error("Unable to load workspace");
       return response.json() as Promise<T>;
@@ -440,11 +385,6 @@ function Workspace() {
             : error.message,
         );
     };
-    void load<{ csrfToken: string }>("/auth/csrf")
-      .then((p) => {
-        if (alive) setToken(p.csrfToken);
-      })
-      .catch(failed);
     void load<Ticket[]>("/tickets")
       .then((rows) => {
         if (alive) setTickets(rows);
@@ -460,62 +400,25 @@ function Workspace() {
       alive = false;
     };
   }, [user, queries, reset, workspaceRetry]);
-  async function login(e: FormEvent) {
-    e.preventDefault();
+  async function switchIdentity(identity: string) {
+    if (busy || !token) return;
     setBusy(true);
-    setMessage("");
+    setLoading(true);
+    generation.current++;
+    selectionGeneration.current++;
+    queries.clear();
     try {
-      const p = await proof();
-      const u = await write<User>(
-        "/auth/login",
-        "POST",
-        { email, password },
-        p,
-      );
-      setPassword("");
-      generation.current++;
-      setUser(u);
-    } catch (e) {
-      showError(e);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function logout() {
-    setBusy(true);
-    try {
-      await write("/auth/logout", "POST", {});
-      generation.current++;
-      await queries.cancelQueries();
-      queries.clear();
+      await write<DemoSession>("/demo/identity", "PUT", { identity });
+      if (typeof BroadcastChannel === "function") {
+        const channel = new BroadcastChannel("demo-selection");
+        channel.postMessage("changed");
+        channel.close();
+      }
+      window.location.reload();
+    } catch {
       setUser(null);
-      setToken("");
-      setTickets([]);
-      setSelected(null);
-      setEvents([]);
-      setOperators([]);
-      setNotifications([]);
-      reset();
-      setComment("");
-      setDiagnosis("");
-      setStatusFilter("");
-      setFrom("");
-      setBefore("");
-      setApplied({ status: "", from: "", before: "" });
-      setShowBell(false);
-      setShowAccount(false);
-      setShowFilters(false);
-      setShowStart(false);
-      setShowAssign(false);
-      setCreateOpen(false);
-      setStartNote("");
-      setAssigneeChoice("");
-      setEmail("");
-      setPassword("");
-      setMessage("");
-    } catch (e) {
-      showError(e);
-    } finally {
+      setMessage("Unable to connect. Please try again.");
+      setLoading(false);
       setBusy(false);
     }
   }
@@ -640,35 +543,27 @@ function Workspace() {
                 Notifications ({notifications.length})
               </span>
             </button>
-            <span className="identity-name">
-              {user.displayName} · {user.role}
-            </span>
-            <button
-              className="account-trigger"
-              aria-label={`Account menu ${user.displayName
-                .split(" ")
-                .map((word) => word[0])
-                .join("")
-                .slice(0, 2)}`}
-              aria-expanded={showAccount}
-              onClick={() => setShowAccount(!showAccount)}
-            >
-              {user.displayName
-                .split(" ")
-                .map((word) => word[0])
-                .join("")
-                .slice(0, 2)}
-            </button>
-            <button
-              className={`sign-out ${showAccount ? "is-open" : ""}`}
-              disabled={busy || !token}
-              onClick={() => void logout()}
-            >
-              Sign Out
-            </button>
+            <label className="demo-selector">
+              Viewing as
+              <select
+                value={identities.find((entry) => entry.id === user.id)?.key}
+                disabled={busy || loading}
+                onChange={(event) => void switchIdentity(event.target.value)}
+              >
+                {identities.map((entry) => (
+                  <option key={entry.key} value={entry.key}>
+                    {entry.displayName} ·{" "}
+                    {entry.role === "REPORTER" ? "Reporter" : "Operator"}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
         )}
       </header>
+      <div className="demo-notice">
+        Shared demo · Use fictional data only. Anyone can switch roles.
+      </div>
       {message && (
         <p role="status">
           {message}{" "}
@@ -688,46 +583,12 @@ function Workspace() {
       {loading ? (
         <p>Loading...</p>
       ) : !user ? (
-        <section className="sign-in max-w-md mx-auto p-8">
-          <h2>Sign in</h2>
-          <p>Use your local demo account credentials.</p>
-          <form onSubmit={(e) => void login(e)}>
-            <label>
-              Email
-              <input
-                ref={emailInput}
-                required
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </label>
-            <label>
-              Password
-              <input
-                required
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-            >
-              {showPassword ? "Hide" : "Show"} password
-            </button>
-            <button className="sign-in-submit" disabled={busy}>
-              Sign in
-            </button>
-          </form>
+        <section className="mx-auto max-w-md p-8">
           {message === "Unable to connect. Please try again." && (
             <button
               type="button"
               onClick={() => {
-                setMessage("");
-                setLoading(true);
-                setRetryRestore((value) => value + 1);
+                window.location.reload();
               }}
             >
               Retry connection

@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { argon2id, hash, verify } from "argon2";
 import type { Request } from "express";
 import { absoluteTimeout, idleTimeout } from "../config/session.ts";
 import { HttpError } from "../middleware/http-error.ts";
@@ -7,7 +6,7 @@ import type { userRepository } from "../repositories/users.ts";
 
 export type AuthUsers = Pick<
   ReturnType<typeof userRepository>,
-  "findForAuthentication" | "findById"
+  "listDemoUsers"
 >;
 export type RenewSession = (id: string, time: number) => Promise<boolean>;
 export interface AuthDependencies {
@@ -17,7 +16,7 @@ export interface AuthDependencies {
 }
 
 const proof = () => randomBytes(32).toString("base64url");
-let fallbackHash: Promise<string> | undefined;
+export const keys = ["alex", "casey", "jordan", "morgan"] as const;
 
 function regenerate(req: Request): Promise<void> {
   return new Promise((resolve, reject) =>
@@ -31,81 +30,72 @@ function save(req: Request): Promise<void> {
   );
 }
 
-export function destroySession(req: Request): Promise<void> {
-  return new Promise((resolve, reject) =>
-    req.session.destroy((error) => (error ? reject(error) : resolve())),
-  );
-}
-
 export function authService({
   users,
   now = Date.now,
   renew,
 }: AuthDependencies) {
-  async function currentUser(req: Request, checkWriteProof?: () => void) {
-    const auth = req.session.authentication;
-    const time = now();
-    if (!auth || time >= auth.absoluteUntil || time >= auth.idleUntil)
-      throw new HttpError(401, "Authentication required");
-    const user = await users.findById(auth.userId);
-    if (!user) throw new HttpError(401, "Authentication required");
-    checkWriteProof?.();
-    if (!(await renew(req.sessionID, now())))
-      throw new HttpError(401, "Authentication required");
-    return user;
+  async function roster() {
+    const rows = await users.listDemoUsers();
+    return keys.map((key, index) => {
+      const row = rows.find((r) => r.email === key + "@example.test");
+      if (!row || row.role !== (index < 2 ? "REPORTER" : "OPERATOR"))
+        throw new HttpError(503, "Demo identities unavailable");
+      return { key, id: row.id, displayName: row.display_name, role: row.role };
+    });
   }
 
-  return {
-    currentUser,
-    async csrf(req: Request) {
-      if (req.session.authentication) {
-        try {
-          await currentUser(req);
-        } catch (error) {
-          if (!(error instanceof HttpError && error.status === 401))
-            throw error;
-          await regenerate(req);
-        }
-      }
-      if (!req.session.csrfToken) {
-        req.session.csrfToken = proof();
-        await save(req);
-      }
-      return req.session.csrfToken;
-    },
-    async assertAnonymous(req: Request) {
-      if (!req.session.authentication) return;
+  async function currentUser(req: Request, checkWriteProof?: () => void) {
+    const state = req.session.authentication;
+    const time = now();
+    if (
+      !state?.demoKey ||
+      time >= state.absoluteUntil ||
+      time >= state.idleUntil
+    )
+      throw new HttpError(401, "Refresh the demo session");
+    checkWriteProof?.();
+    const actor = (await roster()).find(
+      (r) => r.key === state.demoKey && r.id === state.userId,
+    );
+    if (!actor || !(await renew(req.sessionID, time)))
+      throw new HttpError(401, "Refresh the demo session");
+    return { id: actor.id, role: actor.role, displayName: actor.displayName };
+  }
+
+  async function session(req: Request, choice?: (typeof keys)[number]) {
+    let active = req.session.authentication;
+    if (!choice && active) {
       try {
         await currentUser(req);
       } catch (error) {
         if (!(error instanceof HttpError && error.status === 401)) throw error;
-        throw new HttpError(403, "Invalid CSRF token");
+        active = undefined;
       }
-      throw new HttpError(409, "Sign out before signing in again");
-    },
-    async login(req: Request, email: string, password: string) {
-      const record = await users.findForAuthentication(email);
-      const encoded = record?.passwordHash.startsWith("$argon2id$")
-        ? record.passwordHash
-        : undefined;
-      // For unknown accounts, spend comparable time on verification.
-      const usableHash =
-        encoded ??
-        (await (fallbackHash ??= hash(randomBytes(32), { type: argon2id })));
-      const valid = await verify(usableHash, password);
-      if (!record || !encoded || !valid)
-        throw new HttpError(401, "Invalid email or password");
-
+    }
+    const identities = await roster();
+    const selected = identities.find(
+      (r) => r.key === (choice ?? active?.demoKey ?? "alex"),
+    );
+    if (!selected) throw new HttpError(422, "Unknown demo identity");
+    if (active?.demoKey !== selected.key || !req.session.csrfToken) {
       await regenerate(req);
       const time = now();
       req.session.authentication = {
-        userId: record.user.id,
+        demoKey: selected.key,
+        userId: selected.id,
         idleUntil: time + idleTimeout,
         absoluteUntil: time + absoluteTimeout,
       };
       req.session.csrfToken = proof();
       await save(req);
-      return record.user;
-    },
-  };
+    }
+    const { id, displayName, role } = selected;
+    return {
+      user: { id, displayName, role },
+      identities,
+      csrfToken: req.session.csrfToken,
+    };
+  }
+  return { currentUser, session };
 }

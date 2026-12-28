@@ -1,39 +1,18 @@
 import type { RequestHandler } from "express";
 import { z } from "zod";
-import { cookieScope, sessionCookieName } from "../config/session.ts";
+import { keys, type authService } from "../services/auth.ts";
 import { HttpError } from "../middleware/http-error.ts";
-import { type authService, destroySession } from "../services/auth.ts";
 
-const loginBody = z.strictObject({
-  email: z.email().max(254),
-  password: z.string().min(1),
-});
+const selection = z.strictObject({ identity: z.enum(keys) });
 
-export function authControllers(
-  auth: ReturnType<typeof authService>,
-  production: boolean,
-) {
-  const csrf: RequestHandler = async (req, res) => {
-    res.json({ csrfToken: await auth.csrf(req) });
+export function authControllers(auth: ReturnType<typeof authService>) {
+  const session: RequestHandler = async (req, res) => {
+    res.json(await auth.session(req));
   };
-  const login: RequestHandler = async (req, res) => {
-    await auth.assertAnonymous(req);
-    const fields = loginBody.safeParse(req.body);
-    if (!fields.success) throw new HttpError(422, "Invalid request");
-    res.json(await auth.login(req, fields.data.email, fields.data.password));
+  const identity: RequestHandler = async (req, res) => {
+    const input = selection.safeParse(req.body);
+    if (!input.success) throw new HttpError(422, "Invalid demo identity");
+    res.json(await auth.session(req, input.data.identity));
   };
-  const me: RequestHandler = (_req, res) => {
-    res.json(res.locals.user);
-  };
-  const logout: RequestHandler = async (req, res) => {
-    await destroySession(req);
-    res
-      .cookie(sessionCookieName, "", {
-        ...cookieScope(production || req.secure),
-        maxAge: 0,
-      })
-      .status(204)
-      .end();
-  };
-  return { csrf, login, me, logout };
+  return { session, identity };
 }

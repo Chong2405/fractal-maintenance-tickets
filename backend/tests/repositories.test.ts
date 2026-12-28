@@ -53,14 +53,6 @@ it("keeps password hashes outside all public objects", async () => {
   const db = database([user]);
   const users = userRepository(db);
   const summary = { ...reporter, displayName: "Owner" };
-  expect(await users.findForAuthentication("test@example.invalid")).toEqual({
-    user: summary,
-    passwordHash: user.password_hash,
-  });
-  expect(db.execute).toHaveBeenCalledWith(
-    expect.stringContaining("WHERE email = ?"),
-    ["test@example.invalid"],
-  );
   expect(await users.findById(1)).toEqual(summary);
   expect(db.execute.mock.lastCall?.[0]).not.toContain("password_hash");
   db.execute.mockResolvedValue([
