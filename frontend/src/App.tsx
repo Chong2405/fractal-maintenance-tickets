@@ -5,7 +5,17 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { Wrench } from "lucide-react";
+import {
+  Wrench,
+  Bell,
+  Clock,
+  CircleDashed,
+  CircleCheck,
+  Tag,
+  ChevronRight,
+  Inbox,
+  Plus,
+} from "lucide-react";
 import { localDayBounds } from "./date-filters";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -137,12 +147,16 @@ function Workspace() {
   const [applied, setApplied] = useState({ status: "", from: "", before: "" });
   const [notifications, setNotifications] = useState<Event[]>([]);
   const [showBell, setShowBell] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
   const [tab, setTab] = useState("PENDING");
   const [startNote, setStartNote] = useState("");
   const [showStart, setShowStart] = useState(false);
   const [showAssign, setShowAssign] = useState(false);
   const [assigneeChoice, setAssigneeChoice] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [filterTarget, setFilterTarget] = useState<"status" | "from">("status");
+  const filterDialog = useRef<HTMLFormElement>(null);
   const [retryRestore, setRetryRestore] = useState(0);
   const generation = useRef(0);
   const selectionGeneration = useRef(0);
@@ -181,6 +195,8 @@ function Workspace() {
         setBefore("");
         setApplied({ status: "", from: "", before: "" });
         setShowBell(false);
+        setShowAccount(false);
+        setShowFilters(false);
         setShowStart(false);
         setShowAssign(false);
         setStartNote("");
@@ -298,6 +314,16 @@ function Workspace() {
     };
   }, [showAssign, showStart]);
   useEffect(() => {
+    if (!showFilters) return;
+    const prior = document.activeElement;
+    filterDialog.current
+      ?.querySelector<HTMLElement>(`[name="${filterTarget}"]`)
+      ?.focus();
+    return () => {
+      if (prior instanceof HTMLElement && prior.isConnected) prior.focus();
+    };
+  }, [showFilters, filterTarget]);
+  useEffect(() => {
     if (!selectedId) return;
     const close = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -320,6 +346,18 @@ function Workspace() {
     )
       emailInput.current?.focus();
   }, [loading, user, message]);
+  useEffect(() => {
+    if (
+      ![
+        "Ticket created.",
+        "Changes saved.",
+        "Already assigned to this operator.",
+      ].includes(message)
+    )
+      return;
+    const timer = window.setTimeout(() => setMessage(""), 3500);
+    return () => window.clearTimeout(timer);
+  }, [message]);
   useEffect(() => {
     let alive = true;
     fetch("/api/auth/me")
@@ -364,6 +402,8 @@ function Workspace() {
         setBefore("");
         setApplied({ status: "", from: "", before: "" });
         setShowBell(false);
+        setShowAccount(false);
+        setShowFilters(false);
         setShowStart(false);
         setShowAssign(false);
         setStartNote("");
@@ -437,6 +477,8 @@ function Workspace() {
       setBefore("");
       setApplied({ status: "", from: "", before: "" });
       setShowBell(false);
+      setShowAccount(false);
+      setShowFilters(false);
       setShowStart(false);
       setShowAssign(false);
       setCreateOpen(false);
@@ -547,24 +589,49 @@ function Workspace() {
     <main>
       <header className="flex justify-between p-6 bg-white">
         <h1 className="flex gap-3 text-xl">
-          <Wrench aria-hidden="true" />
+          <span className="brand-icon">
+            <Wrench aria-hidden="true" />
+          </span>
           Maintenance tickets
         </h1>
         {user && (
-          <div>
+          <div className="account-controls">
             <button
               type="button"
+              aria-label={`Notifications (${notifications.length})`}
               onClick={() => {
                 setShowBell(!showBell);
                 void api<Event[]>("/notifications")
                   .then(setNotifications)
                   .catch((e: Error) => setMessage(e.message));
               }}
+              className="bell-button"
             >
-              Notifications ({notifications.length})
-            </button>{" "}
-            {user.displayName} · {user.role}{" "}
-            <button disabled={busy} onClick={() => void logout()}>
+              <Bell aria-hidden="true" />
+              <span className="bell-label">
+                Notifications ({notifications.length})
+              </span>
+            </button>
+            <span className="identity-name">
+              {user.displayName} · {user.role}
+            </span>
+            <button
+              className="account-trigger"
+              aria-label="Account menu"
+              aria-expanded={showAccount}
+              onClick={() => setShowAccount(!showAccount)}
+            >
+              {user.displayName
+                .split(" ")
+                .map((word) => word[0])
+                .join("")
+                .slice(0, 2)}
+            </button>
+            <button
+              className={`sign-out ${showAccount ? "is-open" : ""}`}
+              disabled={busy}
+              onClick={() => void logout()}
+            >
               Sign Out
             </button>
           </div>
@@ -574,7 +641,7 @@ function Workspace() {
       {loading ? (
         <p>Loading...</p>
       ) : !user ? (
-        <section className="max-w-md mx-auto p-8">
+        <section className="sign-in max-w-md mx-auto p-8">
           <h2>Sign in</h2>
           <p>Use your local demo account credentials.</p>
           <form onSubmit={(e) => void login(e)}>
@@ -603,7 +670,9 @@ function Workspace() {
             >
               {showPassword ? "Hide" : "Show"} password
             </button>
-            <button disabled={busy}>Sign in</button>
+            <button className="sign-in-submit" disabled={busy}>
+              Sign in
+            </button>
           </form>
           {message === "Unable to connect. Please try again." && (
             <button
@@ -623,7 +692,8 @@ function Workspace() {
           className="p-6"
           onKeyDown={(e) => {
             if (e.key === "Escape") {
-              if (createOpen) setCreateOpen(false);
+              if (showFilters) setShowFilters(false);
+              else if (createOpen) setCreateOpen(false);
             }
           }}
         >
@@ -648,68 +718,109 @@ function Workspace() {
               )}
             </aside>
           )}
-          <h2 ref={boardHeading} tabIndex={-1}>
-            Tickets
-          </h2>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (from && before && from > before) {
-                setMessage("Start date must not be after end date");
-                return;
-              }
-              const next = { status: statusFilter, from, before };
-              void refresh(false, next)
-                .then(() => setApplied(next))
-                .catch((error: Error) => setMessage(error.message));
-            }}
-          >
-            <label>
-              Status
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+          <div className="workspace-toolbar">
+            <h2 ref={boardHeading} tabIndex={-1}>
+              {user.role === "REPORTER" ? "My tickets" : "All tickets"}
+            </h2>
+            <div>
+              <button
+                className="toolbar-button"
+                onClick={() => {
+                  setFilterTarget("status");
+                  setShowFilters(true);
+                }}
               >
-                <option value="">All statuses</option>
-                {Object.entries(labels).map(([s, l]) => (
-                  <option key={s} value={s}>
-                    {l}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              From
-              <input
-                type="date"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-              />
-            </label>
-            <label>
-              Through
-              <input
-                type="date"
-                value={before}
-                onChange={(e) => setBefore(e.target.value)}
-              />
-            </label>
-            <button>Apply filters</button>
-            <button
-              type="button"
-              onClick={() => {
-                const next = { status: "", from: "", before: "" };
-                setStatusFilter("");
-                setFrom("");
-                setBefore("");
+                {applied.status ? labels[applied.status] : "All statuses"}
+              </button>{" "}
+              <button
+                className="toolbar-button"
+                onClick={() => {
+                  setFilterTarget("from");
+                  setShowFilters(true);
+                }}
+              >
+                Date range
+              </button>
+            </div>
+          </div>
+          {showFilters && (
+            <form
+              ref={filterDialog}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Filter tickets"
+              className="filter-dialog"
+              onKeyDown={trapDialogFocus}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (from && before && from > before) {
+                  setMessage("Start date must not be after end date");
+                  return;
+                }
+                const next = { status: statusFilter, from, before };
                 void refresh(false, next)
-                  .then(() => setApplied(next))
+                  .then(() => {
+                    setApplied(next);
+                    setShowFilters(false);
+                  })
                   .catch((error: Error) => setMessage(error.message));
               }}
             >
-              Clear filters
-            </button>
-          </form>
+              <label>
+                Status
+                <select
+                  name="status"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="">All statuses</option>
+                  {Object.entries(labels).map(([s, l]) => (
+                    <option key={s} value={s}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                From
+                <input
+                  name="from"
+                  type="date"
+                  value={from}
+                  onChange={(e) => setFrom(e.target.value)}
+                />
+              </label>
+              <label>
+                Through
+                <input
+                  type="date"
+                  value={before}
+                  onChange={(e) => setBefore(e.target.value)}
+                />
+              </label>
+              <button>Apply filters</button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = { status: "", from: "", before: "" };
+                  setStatusFilter("");
+                  setFrom("");
+                  setBefore("");
+                  void refresh(false, next)
+                    .then(() => {
+                      setApplied(next);
+                      setShowFilters(false);
+                    })
+                    .catch((error: Error) => setMessage(error.message));
+                }}
+              >
+                Clear filters
+              </button>
+              <button type="button" onClick={() => setShowFilters(false)}>
+                Cancel
+              </button>
+            </form>
+          )}
           {!applied.status && (
             <div className="mobile-tabs">
               {Object.entries(labels).map(([s, l]) => (
@@ -728,7 +839,7 @@ function Workspace() {
               className="creation-trigger"
               onClick={() => setCreateOpen(true)}
             >
-              New ticket
+              <Plus aria-hidden="true" /> New ticket
             </button>
           )}
           <div className="flex flex-wrap gap-5">
@@ -761,10 +872,10 @@ function Workspace() {
                   </small>
                 </label>
                 <label>
-                  Equipment code
+                  Equipment or asset code
                   <input
                     {...register("assetCode")}
-                    aria-label="Equipment code"
+                    aria-label="Equipment or asset code"
                     aria-invalid={!!errors.assetCode}
                     aria-describedby="asset-help"
                   />
@@ -795,7 +906,17 @@ function Workspace() {
                   key={s}
                 >
                   <h3>
-                    {label} ({tickets.filter((t) => t.status === s).length})
+                    <span className={`status-pill status-${s}`}>
+                      {s === "PENDING" ? (
+                        <Clock />
+                      ) : s === "IN_PROGRESS" ? (
+                        <CircleDashed />
+                      ) : (
+                        <CircleCheck />
+                      )}
+                      {label}
+                    </span>{" "}
+                    {tickets.filter((t) => t.status === s).length}
                   </h3>
                   {tickets
                     .filter((t) => t.status === s)
@@ -809,23 +930,35 @@ function Workspace() {
                           )
                         }
                       >
-                        #{t.id} · {t.title}
-                        <br />
-                        {t.assetCode} ·{" "}
-                        {new Date(t.createdAt).toLocaleDateString()}
+                        <span className="card-meta">
+                          <span>#{t.id}</span>
+                          <span>
+                            {new Date(t.createdAt).toLocaleDateString()}
+                          </span>
+                        </span>
+                        <strong className="card-title">{t.title}</strong>
+                        <span className={`asset-tag status-${s}`}>
+                          <Tag aria-hidden="true" />
+                          {t.assetCode}
+                        </span>
                         {user.role === "OPERATOR" && (
                           <>
                             <br />
                             {t.reporter.displayName}
                           </>
                         )}
-                        <br />
-                        {t.assignee?.displayName ?? "Unassigned"}
-                        {t.assignee?.id === user.id ? " (you)" : ""}
+                        <span className="card-assignee">
+                          {t.assignee?.displayName ?? "Unassigned"}
+                          {t.assignee?.id === user.id ? " (you)" : ""}
+                          <ChevronRight aria-hidden="true" />
+                        </span>
                       </button>
                     ))}
                   {!tickets.some((t) => t.status === s) && (
-                    <p>No tickets here</p>
+                    <p className="empty-lane">
+                      <Inbox aria-hidden="true" />
+                      No tickets here
+                    </p>
                   )}
                 </section>
               ))}

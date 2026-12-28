@@ -119,21 +119,50 @@ try {
       return route.fulfill({ status: 404, json: { error: "Route not found" } });
     });
     await page.goto("http://127.0.0.1:5173");
+    if (width === 1440 || width === 390)
+      await page.screenshot({
+        path: join(tmpdir(), `fractal-login-${width}.png`),
+      });
     await page.getByLabel("Email").fill("alex@example.test");
     await page.getByLabel("Password").fill("fixture");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("button", { name: "Date range" }).click();
+    await page.getByRole("dialog", { name: "Filter tickets" }).waitFor();
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute("name")),
+      "from",
+    );
+    await page
+      .getByRole("dialog", { name: "Filter tickets" })
+      .getByRole("button", { name: "Cancel" })
+      .click();
+    await page.getByRole("button", { name: "All statuses" }).click();
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute("name")),
+      "status",
+    );
+    await page
+      .getByRole("dialog", { name: "Filter tickets" })
+      .getByRole("button", { name: "Cancel" })
+      .click();
     if (width < 1100)
       await page
         .getByRole("button", { name: "New ticket", exact: true })
         .click();
     await page.getByRole("heading", { name: "New ticket" }).waitFor();
     await page.getByLabel("Title", { exact: true }).fill("Printer offline");
-    await page.getByLabel("Equipment code").fill("PR-101");
+    await page.getByLabel("Equipment or asset code").fill("PR-101");
     await page
       .getByLabel("Description", { exact: true })
       .fill("Printer stops during startup.");
     await page.getByRole("button", { name: "Create ticket" }).click();
     await page.getByRole("button", { name: /Printer offline/ }).waitFor();
+    if (width === 1440 || width === 390)
+      await page.screenshot({
+        path: join(tmpdir(), `fractal-reporter-${width}.png`),
+      });
+    if (width < 760)
+      await page.getByRole("button", { name: "Account menu" }).click();
     await page.getByRole("button", { name: "Sign Out" }).click();
     await page.getByLabel("Email").fill("jordan@example.test");
     await page.getByLabel("Password").fill("fixture");
@@ -169,8 +198,10 @@ try {
     );
     assert.equal(
       await page.evaluate(() => document.activeElement?.textContent?.trim()),
-      "Tickets",
+      "All tickets",
     );
+    if (width < 760)
+      await page.getByRole("button", { name: "Account menu" }).click();
     await page.getByRole("button", { name: "Sign Out" }).click();
     await page.getByLabel("Email").fill("alex@example.test");
     await page.getByLabel("Password").fill("fixture");
