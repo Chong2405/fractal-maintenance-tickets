@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { closePool, getPool, poolSettings } from "../src/config/database.ts";
+import {
+  closePool,
+  getPool,
+  poolSettings,
+  transport,
+} from "../src/config/database.ts";
+import { rootCertificates } from "node:tls";
+import { X509Certificate } from "node:crypto";
 import { readDatabaseConfig } from "../src/config/env.ts";
 import { translateDatabaseError } from "../src/repositories/database.ts";
 
@@ -17,6 +24,26 @@ afterEach(async () => {
 });
 
 describe("database environment", () => {
+  it("pairs private routing with the explicit issuer and TLS identity", () => {
+    const name = "MySQL_Server_9.7.4_Auto_Generated_Server_Certificate";
+    const cert = new X509Certificate(rootCertificates[0]!);
+    const source = {
+      DB_TLS_NAME: name,
+      DB_CA_DER_BASE64: cert.raw.toString("base64"),
+    };
+    expect(transport("mysql.railway.internal", 3306, source)).toMatchObject({
+      host: name,
+      ssl: {
+        ca: cert.toString(),
+        verifyIdentity: true,
+        rejectUnauthorized: true,
+      },
+    });
+    expect(() =>
+      transport("mysql.railway.internal", 3306, { DB_TLS_NAME: name }),
+    ).toThrow();
+    expect(() => transport("localhost", 3307, source)).toThrow();
+  });
   it("parses the configured port and ignores unrelated settings", () => {
     expect(readDatabaseConfig({ ...fixture, OTHER: "unrelated" })).toEqual({
       ...fixture,
