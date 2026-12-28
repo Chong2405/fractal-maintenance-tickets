@@ -159,6 +159,7 @@ function Workspace() {
   const filterDialog = useRef<HTMLFormElement>(null);
   const createDialog = useRef<HTMLFormElement>(null);
   const [retryRestore, setRetryRestore] = useState(0);
+  const [workspaceRetry, setWorkspaceRetry] = useState(0);
   const generation = useRef(0);
   const selectionGeneration = useRef(0);
   const drawer = useRef<HTMLElement>(null);
@@ -424,27 +425,34 @@ function Workspace() {
       if (!response.ok) throw new Error("Unable to load workspace");
       return response.json() as Promise<T>;
     }
-    void Promise.all([
-      load<{ csrfToken: string }>("/auth/csrf"),
-      load<Ticket[]>("/tickets"),
-      user.role === "OPERATOR"
-        ? load<User[]>("/operators")
-        : Promise.resolve([]),
-    ])
-      .then(([p, rows, candidates]) => {
-        if (alive) {
-          setToken(p.csrfToken);
-          setTickets(rows);
-          setOperators(candidates);
-        }
+    const failed = (error: Error) => {
+      if (alive)
+        setMessage(
+          error instanceof TypeError
+            ? "Unable to load workspace"
+            : error.message,
+        );
+    };
+    void load<{ csrfToken: string }>("/auth/csrf")
+      .then((p) => {
+        if (alive) setToken(p.csrfToken);
       })
-      .catch((error: Error) => {
-        if (alive) setMessage(error.message);
-      });
+      .catch(failed);
+    void load<Ticket[]>("/tickets")
+      .then((rows) => {
+        if (alive) setTickets(rows);
+      })
+      .catch(failed);
+    if (user.role === "OPERATOR")
+      void load<User[]>("/operators")
+        .then((rows) => {
+          if (alive) setOperators(rows);
+        })
+        .catch(failed);
     return () => {
       alive = false;
     };
-  }, [user, queries, reset]);
+  }, [user, queries, reset, workspaceRetry]);
   async function login(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -640,7 +648,7 @@ function Workspace() {
             </button>
             <button
               className={`sign-out ${showAccount ? "is-open" : ""}`}
-              disabled={busy}
+              disabled={busy || !token}
               onClick={() => void logout()}
             >
               Sign Out
@@ -648,7 +656,22 @@ function Workspace() {
           </div>
         )}
       </header>
-      {message && <p role="status">{message}</p>}
+      {message && (
+        <p role="status">
+          {message}{" "}
+          {user && message === "Unable to load workspace" && (
+            <button
+              type="button"
+              onClick={() => {
+                setMessage("");
+                setWorkspaceRetry((value) => value + 1);
+              }}
+            >
+              Retry
+            </button>
+          )}
+        </p>
+      )}
       {loading ? (
         <p>Loading...</p>
       ) : !user ? (
@@ -909,7 +932,7 @@ function Workspace() {
                     {errors.description?.message ?? `${descriptionLength}/2000`}
                   </small>
                 </label>
-                <button disabled={busy}>Create ticket</button>
+                <button disabled={busy || !token}>Create ticket</button>
               </form>
             )}
             {Object.entries(labels)
@@ -1066,7 +1089,7 @@ function Workspace() {
                       </button>
                       <button
                         type="button"
-                        disabled={busy || !assigneeChoice}
+                        disabled={busy || !token || !assigneeChoice}
                         onClick={() =>
                           void action(
                             `/tickets/${selected.id}/assignee`,
@@ -1083,7 +1106,7 @@ function Workspace() {
                   )}
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || !token}
                     onClick={() =>
                       void action(`/tickets/${selected.id}/assignee`, "PUT", {
                         operatorId: user.id,
@@ -1118,6 +1141,7 @@ function Workspace() {
                   <button
                     disabled={
                       busy ||
+                      !token ||
                       (!!startNote &&
                         (!startNote.trim() ||
                           Array.from(startNote).length > 1000))
@@ -1150,6 +1174,7 @@ function Workspace() {
                     <button
                       disabled={
                         busy ||
+                        !token ||
                         !diagnosis.trim() ||
                         Array.from(diagnosis).length < 5 ||
                         Array.from(diagnosis).length > 2000
@@ -1198,7 +1223,10 @@ function Workspace() {
               </label>
               <button
                 disabled={
-                  busy || !comment.trim() || Array.from(comment).length > 1000
+                  busy ||
+                  !token ||
+                  !comment.trim() ||
+                  Array.from(comment).length > 1000
                 }
                 onClick={() =>
                   void action(`/tickets/${selected.id}/comments`, "POST", {
