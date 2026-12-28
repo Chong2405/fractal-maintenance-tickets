@@ -42,8 +42,8 @@ erDiagram
     users {
         INT id PK
         VARCHAR(120) display_name
-        VARCHAR(254) email UK "Login"
-        VARCHAR(255) password_hash "Argon2id"
+        VARCHAR(254) email UK "Demo lookup"
+        VARCHAR(255) password_hash "Unused legacy field"
         ENUM role "REPORTER or OPERATOR"
         DATETIME(6) created_at "UTC"
     }

@@ -20,16 +20,16 @@ The Fractal L2 maintenance ticket challenge (DTP-L2-2026) asks teams to track in
 
 **Challenge.** Core scope includes ticket creation, a status board or list, backend enforcement of the state machine, relational ticket history, and a stored procedure that changes status and records history. The delivery package includes a public end-to-end app, public source with progressive commits, a standalone UI mockup, sequence diagram, ERD, English README, and AI prompt disclosure when applicable. Submit all artifacts before the final deadline. The sequence diagram covers creation and transition with history writes. The ERD shows entities, fields, and relationships. The architecture diagram supports the technical defense.
 
-**Approved.** The public landing page leads to a protected application. Sign-in, sign-out, MySQL-backed server sessions, ownership checks, and the two roles below are part of the initial release. The interface uses React, TypeScript, Vite, Tailwind CSS, and shadcn/ui. The backend uses TypeScript, Node.js, Express, MySQL, and mysql2. Railway hosts the deployed system. The backend separates routing, controllers, business services, and repositories.
+**Approved.** Open the shared demo directly as Alex. The selector changes the current actor without authenticating a visitor.
 
 **Bonus.** Operator assignment, status and date filters, and simulated status-change notifications are approved for the initial release.
 
 ## 4. User Roles
 
-- **REPORTER.** Registers incidents and follows tickets they created. Ownership comes from the authenticated identity at creation.
+- **REPORTER.** Registers incidents and follows tickets they created. Ownership comes from the selected identity at creation.
 - **OPERATOR.** Views and comments on all tickets and manages assignment in Pending and In Progress. Only the current assignee can start work or resolve a ticket with a diagnosis.
 
-These are the two approved roles. Anonymous visitors can access the public landing page and sign-in.
+Every visitor may choose either role through one of four fictional identities. Visibility restrictions apply within the selected view.
 
 ## 5. Permissions Matrix
 
@@ -37,7 +37,7 @@ The frontend reflects the permissions below. The backend enforces role, ticket o
 
 | Action | Scope | Reporter | Operator |
 | --- | --- | --- | --- |
-| Sign in and sign out | Approved | Yes | Yes |
+| Choose a demo identity | Approved | Yes | Yes |
 | Create a ticket | Approved | Yes | No |
 | View ticket board or list, details, and history | Approved | Own tickets | All tickets |
 | Add comments in any status | Approved | Own tickets | All tickets |
@@ -54,11 +54,11 @@ The frontend reflects the permissions below. The backend enforces role, ticket o
 
 | ID | Class | Requirement |
 | --- | --- | --- |
-| FR-001 | Approved | Sign in with email and password through `POST /api/auth/login`. Restore a valid session on reload. Require sign-out before repeating sign-in, even for the same account. Sign-out invalidates the session on the server. After logout or expiration clear private frontend state and return to sign-in. Distinguish expiration from invalid credentials. Apply NFR-004 and OD-08. |
+| FR-001 | Approved | Open the board directly using GET /api/demo/session and change personas with PUT /api/demo/identity. |
 | FR-002 | Approved | Protect application routes and backend operations. Enforce role, ownership, and operation-specific permissions on reads and writes, including direct requests by ticket ID. |
-| FR-003 | Approved | Provide preconfigured synthetic demo accounts for both roles. Document access in the README so evaluators can use the same sign-in form without requesting access. Require sign-out before changing accounts. Offer no direct role selection. |
+| FR-003 | Approved | Offer Alex and Casey as reporters and Jordan and Morgan as operators. |
 | FR-004 | Challenge | Provide a ticket creation form with title, equipment or asset identifier, and description. |
-| FR-005 | Approved | Accept creation only from a reporter. Generate the unique ticket identifier and UTC creation timestamp. Set the authenticated reporter as owner, leave the ticket unassigned, and commit it in Pending with its creation event. Apply BR-002. |
+| FR-005 | Approved | Accept creation only from a reporter. Generate the unique ticket identifier and UTC creation timestamp. Set the selected reporter as owner, leave the ticket unassigned, and commit it in Pending with its creation event. Apply BR-002. |
 | FR-006 | Challenge | Provide a board or list that shows tickets and their current status. |
 | FR-007 | Approved | Provide details and chronological history for accessible tickets, including the title, asset, description, current status, and relevant recorded events. |
 | FR-008 | Challenge | Enforce valid transitions in the backend and reject invalid transitions. Apply the complete matrix in Section 7. |
@@ -71,16 +71,16 @@ The frontend reflects the permissions below. The backend enforces role, ticket o
 
 ## 7. Ticket Lifecycle
 
-**Approved.** A reporter creates an unassigned Pending ticket. Assignment is a separate action that preserves status. The backend rejects transition requests on unassigned tickets and requests from anyone other than the authenticated current assignee. The only status transitions are shown below.
+**Approved.** A reporter creates an unassigned Pending ticket. Assignment is a separate action that preserves status. The backend rejects transition requests on unassigned tickets and requests from anyone other than the selected current assignee. The only status transitions are shown below.
 
 | Current status | Requested status | Outcome | Required conditions or reason | History effect |
 | --- | --- | --- | --- | --- |
 | Pending | Pending | Rejected | Same-status request | No event |
-| Pending | In Progress | Allowed | Assigned ticket, authenticated current assignee, and a valid start-work comment if supplied | Append one status event with the previous and new status and any start-work comment |
+| Pending | In Progress | Allowed | Assigned ticket, selected current assignee, and a valid start-work comment if supplied | Append one status event with the previous and new status and any start-work comment |
 | Pending | Resolved | Rejected | In Progress is required first, even with a diagnosis | No event |
 | In Progress | Pending | Rejected | Reverse transition | No event |
 | In Progress | In Progress | Rejected | Same-status request | No event |
-| In Progress | Resolved | Allowed | Authenticated current assignee and a valid diagnosis of 5 to 2,000 characters | Append one status event with the previous and new status and the diagnosis |
+| In Progress | Resolved | Allowed | Selected current assignee and a valid diagnosis of 5 to 2,000 characters | Append one status event with the previous and new status and the diagnosis |
 | Resolved | Pending | Rejected | Resolved is terminal | No event |
 | Resolved | In Progress | Rejected | Resolved is terminal | No event |
 | Resolved | Resolved | Rejected | Same-status request | No event |
@@ -89,14 +89,14 @@ The frontend reflects the permissions below. The backend enforces role, ticket o
 
 | ID | Class | Rule |
 | --- | --- | --- |
-| BR-001 | Approved | A reporter's access is limited to their own tickets, including details, history, and comments. Operators can view all tickets. Roles, ownership, and event authorship come from trusted application state and the authenticated identity. A valid session identifies one user. Reject expired or invalidated sessions on protected requests with HTTP 401 before processing a write. |
+| BR-001 | Approved | A reporter's access is limited to their own tickets, including details, history, and comments. Operators can view all tickets. Roles, ownership, and event authorship come from trusted application state and the selected identity. A valid session identifies one user. Reject expired or invalidated sessions on protected requests with HTTP 401 before processing a write. |
 | BR-002 | Approved | Require valid title, equipment or asset identifier, and description on creation. Apply BR-013 and Section 10. The system determines the initial values listed in FR-005. |
 | BR-003 | Approved | Require a valid diagnosis on resolution under BR-013. Preserve it in the committed resolution event. A diagnosis cannot bypass the lifecycle. |
 | BR-004 | Approved | Apply the exhaustive Section 7 matrix. Reject unknown status values, unauthorized requests, and changes the committed status does not allow. Only the current assigned operator can start or resolve a ticket. Resolved is terminal. |
 | BR-005 | Approved | Authorized users can add a valid standalone comment in any status. Append one comment event and preserve status. If a start-work comment is supplied, apply the same limits and record it in the status event. |
 | BR-006 | Bonus | Operators can assign or reassign Pending and In Progress tickets to themselves or another existing operator. Preserve status and append the applicable history event atomically. On reassignment, transition authority transfers to the new assignee. Freeze the assignee at resolution. |
 | BR-007 | Approved | History is append-only through the application. Users cannot edit or delete a history event or delete a ticket. |
-| BR-008 | Approved | Store timestamps in UTC and display history chronologically. The actor is the authenticated user who performed the action. |
+| BR-008 | Approved | Store timestamps in UTC and display history chronologically. The actor is the selected user who performed the action. |
 | BR-009 | Challenge | Keep every history event linked to its ticket. Use a stored procedure for the status update and its associated history write. |
 | BR-010 | Approved | Creation, status changes, assignments, and reassignments each commit together with their required history event. A failed or denied operation contributes no ticket or history changes. |
 | BR-011 | Approved | Check the latest committed status and assignee atomically with the status write and history insert. Serialize competing assignment and transition writes on the same ticket. A previous assignee cannot complete a transition after reassignment commits. At most one of two simultaneous identical valid transitions can succeed. |
@@ -106,7 +106,7 @@ The frontend reflects the permissions below. The backend enforces role, ticket o
 
 ## 9. History and Traceability
 
-Each entry identifies its ticket, authenticated actor, event type, and UTC timestamp. The reporter, current assignee, and event actor are separate references. For assignment, the actor and new assignee may be the same operator or different operators. The actor on a status change must be the current assignee at the time of the change.
+Each entry identifies its ticket, selected actor, event type, and UTC timestamp. The reporter, current assignee, and event actor are separate references. For assignment, the actor and new assignee may be the same operator or different operators. The actor on a status change must be the current assignee at the time of the change.
 
 | Event | Class | Additional recorded values |
 | --- | --- | --- |
@@ -125,7 +125,7 @@ The shortest successful lifecycle has four events in order. The reporter creates
 - **Approved.** A ticket references an existing reporter as its owner and may reference an existing operator as assignee. The history actor references an existing user. Assignment events preserve valid references to previous and new operators when present. Enforce role eligibility as well as reference existence.
 - **Approved.** Roll back the full write if creation, transition, assignment, or reassignment cannot record its required event. The status-transition procedure checks the current persisted status and assignee, writes the new status, and appends history as one atomic operation. Concurrent requests must preserve BR-011.
 - **Approved.** Preserve event attribution and historical values when the current assignee or status changes. Backend enforcement applies even when a user bypasses the frontend.
-- **Approved.** Database design must account for MySQL-backed server session persistence and server-side invalidation at logout.
+- **Approved.** Persist demo sessions in MySQL and invalidate the old session when switching.
 
 ### Field validation
 
@@ -146,7 +146,7 @@ Apply the following approved character limits. The minimum and maximum are inclu
 | NFR-001 | Approved | Make the creation form, board or list, details, and history usable on mobile and desktop. Label statuses and actions clearly and provide meaningful loading, empty, and error states. |
 | NFR-002 | Challenge | Separate responsibilities and keep business rules outside controllers. |
 | NFR-003 | Approved | Use the project layering in Section 3 and preserve consistent state and traceability under successful, failed, and concurrent writes. |
-| NFR-004 | Approved | Store only Argon2id password hashes. Use Express authorization middleware and `express-session` with `express-mysql-session` in MySQL. Reuse the application `mysql2` pool where compatible. Protect navigation and enforce both OD-08 deadlines on the server. Use a host-only `sid` cookie with HttpOnly, Secure over HTTPS, SameSite=Lax and Path=/. Keep session IDs inaccessible to application JavaScript and authentication tokens out of localStorage. Require session-bound `X-CSRF-Token` proof for every POST and PUT, including sign-in and logout. |
+| NFR-004 | Approved | Store the selected persona in MySQL. Use an HttpOnly host-only sid cookie with Path=/, SameSite=Lax and Secure over HTTPS. Require X-CSRF-Token on every write and enforce role checks on the server. |
 | NFR-005 | Challenge | Validate inputs on the backend and return controlled errors for invalid requests. Use environment variables for sensitive configuration and keep secrets out of source and logs. |
 | NFR-006 | Challenge | Use English for code identifiers, functions, comments, commit messages, the README, and API documentation. |
 | NFR-007 | Approved | Use English for all application text and project deliverables. |
@@ -175,12 +175,12 @@ Use separate reporter and operator accounts to exercise ownership and attributio
 
 | ID | Given | When | Then |
 | --- | --- | --- | --- |
-| AC-001 | A preconfigured reporter account and valid anonymous CSRF proof | The reporter signs in with a valid email and password | The server regenerates the session. The protected reporter view opens and the reporter can create tickets. |
-| AC-002 | A preconfigured operator account and valid anonymous CSRF proof | The operator signs in with a valid email and password | The server regenerates the session. The protected operator view opens and the operator can manage tickets. |
-| AC-003 | A well-formed sign-in request with valid CSRF proof | The user supplies an unknown email or incorrect password | Both cases return 401 with the same invalid credentials message. No protected view opens and no expiration notice appears. |
-| AC-004 | An authenticated user with valid CSRF proof | The user signs out, opens a protected page and tries a protected API request with the old cookie | Logout returns 204, invalidates the server session and expires the cookie. The UI clears private data and CSRF proof, protected navigation is denied and cookie reuse returns 401. |
-| AC-005 | An anonymous visitor | The visitor opens the landing page, then requests a protected page or API resource | The landing page is available and protected access is denied. |
-| AC-006 | A signed-in reporter with valid required fields | The reporter submits a new ticket | One unassigned Pending ticket with a unique ID, UTC creation timestamp, and the authenticated owner is committed with one creation event. |
+| AC-001 | Fresh browser | Open the app | Alex’s board appears directly. |
+| AC-002 | Alex selected | Choose Jordan | Operator board replaces the reporter view. |
+| AC-003 | Active session | Submit an unknown identity or role field | Return 422 without changing selection. |
+| AC-004 | Active session | Switch identity | Clear old drafts, selections and cached results. |
+| AC-005 | No session cookie | Request tickets without opening the demo | Return 401. Opening the board initializes a session. |
+| AC-006 | A selected reporter with valid required fields | The reporter submits a new ticket | One unassigned Pending ticket with a unique ID, UTC creation timestamp, and the selected owner is committed with one creation event. |
 | AC-007 | A reporter preparing a ticket | The reporter submits each required field in turn as missing, non-text, empty, or whitespace-only | Each request returns a controlled validation error and writes neither ticket nor history. |
 | AC-008 | A ticket owned by a different reporter | A reporter lists tickets or requests that ticket's detail, history, or comment action directly | The list excludes the ticket. Direct requests are denied without disclosing ticket data or writing history. |
 | AC-009 | Tickets owned by two reporters and no active filters | An operator opens the ticket view | Tickets from both reporters are visible, including details and history. |
@@ -208,7 +208,7 @@ Use separate reporter and operator accounts to exercise ownership and attributio
 | AC-031 | A test database without a ticket for the history entry | An orphan history insert is attempted | Referential integrity rejects the insert. |
 | AC-032 | A ticket assigned to an operator | The assignee submits an unknown target status | The backend returns a controlled error and leaves the ticket and history unchanged. |
 | AC-033 | A public deployment, public repository, and clean local environment | An evaluator opens the public app, tries both demo roles, and follows the English README from a fresh clone | The deployed workflow can be exercised in both roles and the local project runs using the documented setup. |
-| AC-034 | An unassigned Pending ticket, then a Pending ticket assigned to a different operator | An authenticated operator who is not the assignee requests In Progress in each case | Both requests are denied and the status, assignment, and history are unchanged. |
+| AC-034 | An unassigned Pending ticket, then a Pending ticket assigned to a different operator | A selected operator who is not the assignee requests In Progress in each case | Both requests are denied and the status, assignment, and history are unchanged. |
 | AC-035 | An unassigned Pending ticket | An operator assigns it to themselves | It stays Pending. One assignment event names the operator as both actor and assignee. The operator sees a confirmation toast and no duplicate bell item. |
 | AC-036 | An In Progress ticket assigned to one operator | Another operator reassigns it to a different assignee, then the old and new assignees try to resolve it in that order | Reassignment preserves status and records both assignees, actor, and UTC timestamp. The old assignee's request is rejected with no history change. The new assignee can resolve with a valid diagnosis. Existing events retain their original actors. |
 | AC-037 | A Resolved ticket with a final assignee | An operator submits a different assignee and then the current assignee | Both requests are denied before duplicate handling. The final assignee, status, history, and bell events stay unchanged. |
@@ -216,24 +216,24 @@ Use separate reporter and operator accounts to exercise ownership and attributio
 | AC-039 | An In Progress ticket assigned to a different operator | Another operator attempts resolution with a valid diagnosis | The request is rejected and status and history are unchanged. |
 | AC-040 | A ticket assigned to an operator who can start it or resolve it | A reassignment to a different operator and a transition by the current assignee overlap | If reassignment commits first, the former assignee's transition is rejected. If the transition commits first, a subsequent reassignment is allowed after a start and rejected after resolution. History reflects only committed writes in their effective order. |
 | AC-041 | A valid session cookie without valid CSRF proof on a protected write | The client sends a state-changing request | The backend denies it and commits no ticket or history change. |
-| AC-042 | A signed-in user with access to the ticket list | The user sends an invalid calendar date or a start date later than the end date | Filtering returns controlled validation feedback. No broadened or unauthorized result is returned. |
+| AC-042 | A selected user with access to the ticket list | The user sends an invalid calendar date or a start date later than the end date | Filtering returns controlled validation feedback. No broadened or unauthorized result is returned. |
 | AC-043 | An open ticket and two operators | One operator assigns or reassigns the ticket to the other, then tries a rejected assignment | The new assignee sees the committed event in the bell and the actor sees confirmation. The rejected assignment yields error feedback and adds no bell item. |
 | AC-044 | Otherwise valid creation, resolution, standalone comment, and start-with-comment requests | For each applicable field, submit a nonblank value at its minimum, maximum, one character below minimum, and one character above maximum from Section 10 | Both boundary values are accepted. Both out-of-range values are rejected with controlled feedback and no write. For a minimum of one, the below-minimum case is an empty string. |
 | AC-045 | Otherwise valid requests for each required text field and the optional start-work comment | Supply a non-text value, an empty string, or whitespace only. Also omit each required field in turn | The backend rejects each invalid request with no ticket or history change. Omission of the optional start-work comment is covered by AC-010. |
-| AC-046 | A signed-in user with a valid MySQL-backed session | The page reloads before either deadline and requests `GET /api/auth/me` with the session cookie | The API returns 200 with the same user and role. The UI restores only that user's authorized workspace. |
-| AC-047 | No activity for 30 minutes since the last authenticated request, with time left before the absolute deadline | A protected request arrives at the idle deadline | The server returns 401 and performs no write. The UI clears protected data and displays “Your session has expired. Please sign in again.” on the sign-in screen. |
-| AC-048 | A new session | The user makes a protected request 29 minutes after login and another 2 minutes later | Both succeed. Each resets the idle deadline to 30 minutes after that activity. The absolute deadline stays fixed. |
-| AC-049 | Requests keep the session active for 8 hours, including one a minute before the absolute deadline | A protected request arrives exactly 8 hours after successful login | The server returns 401 despite recent activity. The UI clears private state and requires sign-in again. |
-| AC-050 | A session has expired under either limit | The user retries with the old cookie, then obtains anonymous proof and signs in with valid credentials | Reuse returns 401. Only a new login restores access and starts new deadlines. |
-| AC-051 | A reporter wants to use a documented operator account | The reporter opens the account menu, signs out and signs in as the operator | The menu shows the current name, role and Sign Out. No direct switch is available. The new workspace has its own visibility, notifications and default filters. |
-| AC-052 | Login succeeded with an anonymous cookie and CSRF proof | The client submits a permitted write with the regenerated cookie and old proof, then fetches fresh proof from `GET /api/auth/csrf` and resubmits | Old proof returns 403 with no writes. The new session-bound proof in `X-CSRF-Token` permits the valid write exactly once. |
-| AC-053 | An authenticated user has a valid session and CSRF proof | The user submits valid credentials for the same account to `POST /api/auth/login` with that proof | The API returns 409 with the standard error body and asks the user to sign out first. The session ID and proof stay valid and unchanged. `GET /api/auth/me` returns the original identity using the existing cookie. |
-| AC-054 | An authenticated user has a valid session and CSRF proof | The user submits valid credentials for a different account to `POST /api/auth/login` with that proof | The API returns 409 with the standard error body. It preserves the original session ID, CSRF token and identity. The existing cookie still identifies the original user at `GET /api/auth/me`, and `GET /api/auth/csrf` returns the original proof. |
-| AC-055 | An authenticated user has a valid session | The user submits credentials for the same or a different account with missing or invalid `X-CSRF-Token` proof | The API returns 403 with the standard error body. The original identity, session ID and CSRF token remain unchanged. Repeating the request with valid proof returns 409. |
+| AC-046 | Jordan selected | Reload | Jordan remains selected. |
+| AC-047 | Idle for 30 minutes | Attempt a write | Reject the write. Restore Alex on fresh bootstrap. |
+| AC-048 | Active for 29 minutes | Read tickets | Extend only the idle deadline. |
+| AC-049 | Eight hours elapsed | Read tickets | Require a new session. |
+| AC-050 | Expired session | Restore the board | Never replay the previous write. |
+| AC-051 | A ticket exists | Switch persona | No ticket event is added. |
+| AC-052 | Active selection | Choose another identity | Rotate session identifier and proof. |
+| AC-053 | Current identity | Select it again | Preserve session and proof. |
+| AC-054 | Two independent browser contexts | Switch in one | The other keeps its own selection. |
+| AC-055 | Active session | Switch without valid proof | Return 403 without changing selection. |
 
 ## 14. Requirements Traceability Matrix
 
-The challenge applies its acceptance gates before scoring. The base rubric totals 100 points, with 70 required to pass. Authentication and role-based authorization are approved additional scope (FR-001 through FR-003 and NFR-004). The original rubric allocates no separate points to them.
+The challenge applies its acceptance gates before scoring. The base rubric totals 100 points, with 70 required to pass. Demo personas and role checks are approved additional scope (FR-001 through FR-003 and NFR-004). The original rubric allocates no separate points to them.
 
 | Rubric | Criteria and evidence | Points |
 | --- | --- | ---: |
@@ -273,11 +273,11 @@ These are approved project decisions. Their original identifiers are retained fo
 | --- | --- | --- |
 | OD-01 | Assignment before work | Creation leaves the ticket unassigned in Pending with a creation event. Assign an operator before starting work. Assignment preserves status. |
 | OD-02 | Transition authority | Only the current assigned operator can start or resolve. Check the current assignee and status atomically. Other operators retain view, comment, and eligible assignment permissions. |
-| OD-03 | Self-assignment | An operator can assign an eligible ticket to themselves or another existing operator. Record the action with its authenticated actor. |
+| OD-03 | Self-assignment | An operator can assign an eligible ticket to themselves or another existing operator. Record the action with its selected actor. |
 | OD-04 | Reassignment | Allow reassignment in Pending and In Progress. Preserve status, transfer transition authority, and record both assignees, actor, and UTC timestamp atomically with the change. |
 | OD-05 | Resolved tickets | Freeze assignment and disallow reopening. Authorized users retain read, history, and comment access. |
 | OD-06 | Date filters | Use ticket creation dates in the viewer's local calendar. Convert inclusive start midnight and exclusive midnight after the end date to UTC before querying. |
 | OD-07 | Simulated notifications | Use committed history in an in-app bell for the reporter on start or resolution and the new assignee on assignment or reassignment. Give the actor separate feedback and suppress duplicate feedback when actor and recipient coincide. |
-| OD-08 | Authentication | Use the email and password flow in FR-001 and FR-003 with NFR-004. Regenerate the session on successful login and renew CSRF proof. Expire the session after 30 minutes of inactivity or 8 hours from successful login, whichever comes first. Activity resets only the idle deadline. Logout invalidates the server session immediately. Require fresh sign-in after expiration. For a valid authenticated session, repeat login with valid CSRF proof returns HTTP 409 for the same or a different account and preserves the identity, session ID and CSRF token. Missing or invalid proof returns HTTP 403. Verify AC-001–AC-005, AC-041 and AC-046–AC-055. |
+| OD-08 | Demo access | Default to Alex. Retain selection for 30 minutes idle or eight hours maximum. Switching personas rotates the MySQL-backed session and CSRF proof. |
 | OD-09 | Field limits | Apply the inclusive character limits and required-field rules in Section 10, including validation of a supplied start-work comment. |
 | OD-10 | Duplicate assignment | On an eligible ticket, return a controlled no-change result when the target is already assigned. Write no data and produce no history or notification. |

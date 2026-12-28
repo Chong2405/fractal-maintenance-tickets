@@ -49,7 +49,10 @@ sequenceDiagram
     participant UI as React Frontend
     participant API as Node.js / Express API
     participant DB as MySQL Database
+    Note over R,O: Viewing as changes the session actor via PUT /api/demo/identity
 
+    UI->>API: GET /api/demo/session
+    API-->>UI: Alex by default, four choices and CSRF proof
     Note over R,DB: Every write requires a valid server session, the correct role, CSRF protection and valid input.<br/>The API derives the actor from the session. Every ticket_history event records the ticket, actor and UTC time.
 
     rect rgb(255, 249, 234)

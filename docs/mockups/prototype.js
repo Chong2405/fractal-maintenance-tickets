@@ -51,7 +51,7 @@ function badge(status) {
 }
 
 function stamp(instant) {
-  return `<time datetime="${instant.toISOString()}">${date.format(instant)} · ${time.format(instant)}</time>`;
+  return `<time datetime="${instant.toISOString()}">${date.format(instant)} Â· ${time.format(instant)}</time>`;
 }
 
 function notify(message) {
@@ -128,9 +128,7 @@ function visible(ticket) {
   return user && (user.role === "Operator" || user === ticket.reporter);
 }
 
-function login(expired = false) {
-  const wasSignedIn = Boolean(user);
-  user = null;
+function choose(person) {
   current = null;
   filters = {};
   mobileStatus = "PENDING";
@@ -143,40 +141,9 @@ function login(expired = false) {
     if (dialog.open) dialog.close();
     dialog.replaceChildren();
   }
-  root.innerHTML = `<main class="login">
-    <section class="login-panel" aria-labelledby="welcome">
-      ${brand()}
-      <h1 id="welcome">Sign in</h1>
-      <p>Access your maintenance workspace.</p>
-      <div id="session-message" role="status"></div>
-      <form id="login" autocomplete="off">
-        <label>Email address<div class="input-icon">${icon("mail")}<input id="email" type="email" placeholder="name@example.com" autocomplete="off" aria-describedby="session-message login-message" required></div></label>
-        <label for="password">Password</label>
-        <div class="input-icon">${icon("lock-keyhole")}<input id="password" type="password" placeholder="Enter a demo value" autocomplete="off" aria-describedby="offline-hint login-message" required>
-          <button class="square" type="button" data-action="password" aria-label="Show password">${icon("eye")}</button>
-        </div>
-        <div id="login-message" role="alert"></div>
-        <button class="primary full" type="submit">Sign in ${icon("arrow-right")}</button>
-      </form>
-      <h2 class="demo-divider">Demo accounts</h2>
-      <p class="demo-copy">See the project README for reporter and operator access.</p>
-      <details class="demo-guide">
-        <summary>Offline prototype emails</summary>
-        ${users.map(person => `<p><b>${person.role}</b> ${person.email}</p>`).join("")}
-      </details>
-      <p class="demo-copy" id="offline-hint">For this offline prototype, enter any made-up password. Never use a real one.</p>
-    </section>
-  </main>`;
-  if (expired) $("#session-message").textContent = "Your session has expired. Please sign in again.";
+  workspace(person);
   window.scrollTo(0, 0);
-  if (wasSignedIn) $("#email").focus({ preventScroll: true });
 }
-
-// Offline preview of a protected request returning 401. No session or timer runs here.
-window.addEventListener("prototype:expire", () => {
-  if (user) login(true);
-});
-
 function profile(person) {
   return `${avatar(person)}<span class="identity"><b>${person.name}</b><small>${person.role}</small></span>`;
 }
@@ -188,12 +155,11 @@ function workspace(person) {
       ${brand()}<span class="workspace">${icon("panels-top-left")} Ticket board</span>
       <div class="menus">
         <button class="square" id="bell" data-action="bell" aria-label="Notifications" aria-expanded="false" aria-controls="popover">${icon("bell")}</button>
-        <button class="account" data-action="account" aria-label="${user.name}, ${user.role}, account menu" aria-expanded="false" aria-controls="popover">
-          ${profile(user)}${icon("chevron-down")}
-        </button>
+        <label>Viewing as <select id="persona">${[0,3,1,2].map(i => `<option value="${i}" ${users[i]===user?"selected":""}>${users[i].name} Â· ${users[i].role}</option>`).join("")}</select></label>
       </div>
-    </div></header>
+    </div><section id="popover" class="popover" hidden aria-labelledby="popover-title"></section></header>
     <main class="container board">
+      <p>Shared demo Â· Use fictional data only. Anyone can switch roles.</p>
       <div class="toolbar">
         <h1 tabindex="-1">${reporter ? "My tickets" : "All tickets"}</h1>
         ${reporter ? `<button class="accent compact-create" data-action="create">${icon("plus")} New ticket</button>` : ""}
@@ -210,8 +176,7 @@ function workspace(person) {
           <div class="lanes" id="lanes"></div>
         </div>
       </div>
-    </main>
-    <section id="popover" class="popover" hidden aria-labelledby="popover-title"></section>`;
+    </main>`;
   renderBoard();
   $(".board h1").focus();
   window.scrollTo(0, 0);
@@ -280,7 +245,7 @@ function renderBoard() {
   $("#lanes").classList.toggle("single", Boolean(status));
   $("#status-filter").innerHTML = icon("list-filter") + (status ? labels[statuses.indexOf(status)] : "All statuses") + icon("chevron-down");
   const range = [from && date.format(localMidnight(from)), to && date.format(localMidnight(to))];
-  $("#date-filter").innerHTML = icon("calendar-days") + (from && to ? range.join(" – ") : from ? "From " + range[0] : to ? "Through " + range[1] : "Date range");
+  $("#date-filter").innerHTML = icon("calendar-days") + (from && to ? range.join(" â€“ ") : from ? "From " + range[0] : to ? "Through " + range[1] : "Date range");
   $('[data-action="clear"]').hidden = !(from || to || status);
 }
 
@@ -311,11 +276,10 @@ function menu(button) {
   const bell = button.id === "bell";
   const content = bell ? notifications().map(({ticket, event}) => {
     const action = event.newAssignee ? "Assigned to you" : labels[statuses.indexOf(event.newStatus)];
-    return `<button data-ticket="${ticket.id}"><span><b>#${ticket.id} · ${action}</b>
+    return `<button data-ticket="${ticket.id}"><span><b>#${ticket.id} Â· ${action}</b>
       <span class="notice-title">${escapeText(ticket.title)}</span>${stamp(event.occurredAt)}</span>${icon("chevron-right")}</button>`;
   }).join("") || `<div class="empty">${icon("bell")}No recent notifications</div>`
-    : `<div class="current-user">${profile(user)}</div>
-       <button data-action="logout">${icon("log-out")}Sign Out</button>`;
+    : `<div class="current-user">${profile(user)}</div>`;
   popover.innerHTML = `<h2 id="popover-title">${bell ? "Notifications" : "Account"}<button class="square" data-action="close-menu" aria-label="Close menu">${icon("x")}</button></h2>${content}`;
   popover.hidden = false;
   popover.querySelector("button").focus();
@@ -391,7 +355,7 @@ function showDetails(ticket, showLatest = false) {
       ${controls(ticket)}
       <section class="activity"><h3>Activity</h3><ol>${timeline(ticket)}</ol></section>
       <form data-form="comment" novalidate>
-        ${field("comment", "Add a comment", "Write a comment…", 1, 1000, true)}
+        ${field("comment", "Add a comment", "Write a commentâ€¦", 1, 1000, true)}
         <button class="primary">${icon("send")}Add Comment</button>
       </form>
     </div>`;
@@ -435,9 +399,9 @@ function openEditor(kind) {
         </select></label>
         <button data-action="choose-me" class="link" type="button">Assign to me</button>`;
     } else if (kind === "start") {
-      content += field("startComment", "Comment", "Add a note about the work…", 1, 1000, true, true);
+      content += field("startComment", "Comment", "Add a note about the workâ€¦", 1, 1000, true, true);
     } else {
-      content += field("diagnosis", "Diagnosis", "Describe the cause and how you fixed it…", 5, 2000, true);
+      content += field("diagnosis", "Diagnosis", "Describe the cause and how you fixed itâ€¦", 5, 2000, true);
     }
     content += `<div class="actions"><button type="button" data-action="cancel">Cancel</button>
       <button class="${kind === "resolve" ? "success" : "primary"}">${formTitle}</button></div>`;
@@ -484,7 +448,6 @@ function saveAssignment(person) {
 
 document.addEventListener("input", event => {
   const input = event.target;
-  if (input.form?.id === "login") $("#login-message").textContent = "";
   if (input.dataset.max) {
     input.removeAttribute("aria-invalid");
     $("#" + input.id + "-error").textContent = "";
@@ -500,27 +463,6 @@ document.addEventListener("input", event => {
 document.addEventListener("submit", event => {
   event.preventDefault();
   const form = event.target;
-  if (form.id === "login") {
-    const submit = form.querySelector('[type="submit"]');
-    if (user || submit.disabled || !form.reportValidity()) return;
-    // The browser checks required. Never read or retain the offline password.
-    const person = users.find(item => item.email === $("#email").value.trim().toLowerCase());
-    $("#password").value = "";
-    if ($("#password").type === "text") $('[data-action="password"]').click();
-    $("#session-message").textContent = "";
-    $("#login-message").textContent = "";
-    for (const control of form.elements) control.disabled = true;
-    submit.textContent = "Signing in…";
-    setTimeout(() => {
-      if (!form.isConnected || user) return;
-      if (person) return workspace(person);
-      for (const control of form.elements) control.disabled = false;
-      submit.innerHTML = "Sign in " + icon("arrow-right");
-      $("#login-message").textContent = "Invalid email or password.";
-      $("#email").focus();
-    }, 550);
-    return;
-  }
   if (!user || !validate(form)) return;
   const values = Object.fromEntries(new FormData(form));
   const kind = form.dataset.form;
@@ -584,15 +526,6 @@ document.addEventListener("click", event => {
     return;
   }
   switch (action) {
-    case "password": {
-      const input = $("#password");
-      const hidden = input.type === "password";
-      input.type = hidden ? "text" : "password";
-      button.setAttribute("aria-label", hidden ? "Hide password" : "Show password");
-      button.innerHTML = icon(hidden ? "eye-off" : "eye");
-      break;
-    }
-    case "logout": login(); break;
     case "account": case "bell": menu(button); break;
     case "close-menu": closeMenu(true); break;
     case "clear":
@@ -641,4 +574,7 @@ compact.addEventListener("change", () => {
   if (!compact.matches && editor.querySelector('[data-form="create"]')) editor.close();
 });
 seed();
-login();
+root.addEventListener("change", event => {
+  if (event.target.id === "persona") choose(users[Number(event.target.value)]);
+});
+choose(users[0]);

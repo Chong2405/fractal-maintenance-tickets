@@ -2,7 +2,7 @@
 
 Maintenance Tickets is a maintenance incident tracker for the Fractal DTP-L2-2026 challenge. Reporters log problems with equipment or facilities and follow their own tickets. Operators manage assignments and move work through **Pending → In Progress → Resolved**. Each committed action records who performed it and what changed. MySQL transactions keep ticket status and history consistent if a write fails or two operators act at the same time.
 
-**Verified locally at `1bcaefa`.** React, Express and Oracle MySQL support authenticated ticket workflows and all 14 API operations. Railway deployment, a public application URL and external demo access are pending.
+**Shared demo.** Anyone can switch between the four fictional identities. Use synthetic data only. The direct-entry workflow has been verified locally. Public deployment is pending.
 
 [Requirements](docs/requirements.md) · [API contract](docs/api/api-contract.md) · [Sequence](docs/diagrams/sequence.png) · [ERD](docs/diagrams/erd.png) · [Offline mockup](docs/mockups/prototype.pdf) · [Submission checklist](docs/submission-checklist.md)
 
@@ -54,26 +54,23 @@ Read-Host 'Local MySQL root password' -MaskInput | node scripts/setup-local.mjs
 
 [Setup](backend/scripts/setup-local.mjs) checks the server identity, SQL mode and storage engine. It creates a retained schema with four tables and four procedures, a restricted runtime account, synthetic users and sample incidents. It creates the ignored, untracked `backend/.env` exclusively and restricts access to your Windows user. Do not pre-copy the [backend example](backend/.env.example) or rerun provisioning on a configured database. The example uses `127.0.0.1`. The connected browser check requires exactly the generated `DB_HOST=localhost` and `DB_PORT=3307`. Follow the two-terminal startup above.
 
-## Local sign-in
+## Try the workflow
 
-The application says “Use your local demo account credentials.” Privately open your own generated `backend/.env` in an editor and use the matching value below. Keep the file and values out of Git, screenshots and logs.
+1. The board opens as Alex Reed. Create a ticket and note its ID.
+2. Use **Viewing as** to select Jordan Blake. Assign the ticket to yourself, start work and resolve with a diagnosis.
+3. Select Alex again and check the bell and history. Casey Park illustrates a different reporter’s view. Morgan Lee can receive reassigned tickets.
 
-| Role     | Email               | Password variable      |
-| -------- | ------------------- | ---------------------- |
-| Reporter | alex@example.test   | `DEMO_ALEX_PASSWORD`   |
-| Reporter | casey@example.test  | `DEMO_CASEY_PASSWORD`  |
-| Operator | jordan@example.test | `DEMO_JORDAN_PASSWORD` |
-| Operator | morgan@example.test | `DEMO_MORGAN_PASSWORD` |
+The server checks each selected persona’s permissions. Anyone can select an operator. History records demo personas and cannot establish a visitor’s real identity.
 
 ## Technology choices
 
-| Layer                 | Technology and rationale                                                                                                                                                                                                                                                                                                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Frontend              | React provides reusable components for the board, ticket details and forms. Vite builds the app. Tailwind CSS and Lucide React provide styling and icons. TanStack Query manages server data. The app uses React Hook Form and Zod for forms and validation. shadcn/ui is configured.                                                                                          |
-| Backend               | Node.js supports a shared TypeScript toolchain and suits the candidate's experience. TypeScript types the application boundaries and database results, with Zod for runtime validation. Express keeps routing and middleware explicit. mysql2 uses a connection pool and direct SQL. The backend verifies Argon2id hashes and uses express-session with express-mysql-session. |
-| Database              | Oracle MySQL 8.4 with InnoDB provides foreign keys, stored procedures, transactions and row locks for state changes and history.                                                                                                                                                                                                                                               |
-| Quality and contracts | Vitest, Supertest, ESLint and Prettier support automated tests and code checks. OpenAPI 3.1 describes the API, and Mermaid provides editable diagrams.                                                                                                                                                                                                                         |
-| Hosting target        | Railway can host the app and a separate MySQL service with a public HTTPS entry point and private database networking. Deployment is pending.                                                                                                                                                                                                                                  |
+| Layer                 | Technology and rationale                                                                                                                                                                                                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Frontend              | React provides reusable components for the board, ticket details and forms. Vite builds the app. Tailwind CSS and Lucide React provide styling and icons. TanStack Query manages server data. The app uses React Hook Form and Zod for forms and validation. shadcn/ui is configured.                                                             |
+| Backend               | Node.js supports a shared TypeScript toolchain and suits the candidate's experience. TypeScript types the application boundaries and database results, with Zod for runtime validation. Express keeps routing and middleware explicit. mysql2 uses a connection pool and direct SQL. The backend uses express-session with express-mysql-session. |
+| Database              | Oracle MySQL 8.4 with InnoDB provides foreign keys, stored procedures, transactions and row locks for state changes and history.                                                                                                                                                                                                                  |
+| Quality and contracts | Vitest, Supertest, ESLint and Prettier support automated tests and code checks. OpenAPI 3.1 describes the API, and Mermaid provides editable diagrams.                                                                                                                                                                                            |
+| Hosting target        | Railway can host the app and a separate MySQL service with a public HTTPS entry point and private database networking. Deployment is pending.                                                                                                                                                                                                     |
 
 The challenge lists .NET and Python as backend options. The candidate selected Node.js based on prior experience and reports that the organizers indicated flexibility. Written approval is unverified.
 
@@ -110,17 +107,15 @@ The local stack presents a same-origin React application and Express JSON API un
 
 ## Database design
 
-`users` stores reporter and operator identities, unique emails and password hashes. `tickets` records the reporter, optional current assignee and status. One ticket has many `ticket_history` entries. Foreign keys prevent orphan records and keep the reporter, assignee, event actor and historical assignees distinct. History is ordered by UTC timestamp and numeric event ID. The API contract exposes history IDs as decimal strings to preserve MySQL `BIGINT` precision.
+`users` stores reporter and operator identities, unique seed emails and a legacy password_hash column unused by the demo. `tickets` records the reporter, optional current assignee and status. One ticket has many `ticket_history` entries. Foreign keys prevent orphan records and keep the reporter, assignee, event actor and historical assignees distinct. History is ordered by UTC timestamp and numeric event ID. The API contract exposes history IDs as decimal strings to preserve MySQL `BIGINT` precision.
 
 The [sessions table](database/schema/004_sessions.sql) stores session IDs, expiry and serialized data. Setup grants the runtime account session writes while business changes go through procedures.
 
-## Authentication and demo access
+## Demo sessions
 
-The authentication service uses email and password with Argon2id hash verification. Both demo roles use the standard `POST /api/auth/login` endpoint with valid account credentials. Express uses `express-session` with `express-mysql-session`, sharing the application MySQL pool. The browser manages an HttpOnly `sid` cookie with SameSite=Lax, Path=/ and Secure over HTTPS. POST and PUT requests include session-bound `X-CSRF-Token` proof, renewed after successful login regenerates the session.
+The server stores the selection in MySQL. Reloading preserves a valid selection. After 30 idle minutes or eight hours the next session opens as Alex. Changing personas rotates the cookie and CSRF proof. The four ticket writes and the identity switch require both.
 
-The server enforces a 30-minute idle timeout and an 8-hour absolute limit. Activity resets only the idle timeout. Logout invalidates the session on the server. An authenticated repeat login with valid CSRF proof returns HTTP 409 and asks the user to sign out first, even for the same account. The current identity, session ID and proof are preserved. Missing or invalid CSRF proof returns HTTP 403.
-
-For the **offline prototype**, open [index.html](docs/mockups/index.html) locally with its sibling CSS and JavaScript files. Expand **Offline prototype emails** to find the fictional identities and enter any non-empty made-up value in the password field. The simulation keeps ticket changes in memory across sign-outs and resets them on reload. Its demo identities are separate from real application accounts.
+The [offline prototype](docs/mockups/index.html) simulates the same switch in memory and resets on reload.
 
 ![Reporter dashboard design preview from the offline prototype](docs/mockups/assets/reporter.png)
 
@@ -128,7 +123,7 @@ For the **offline prototype**, open [index.html](docs/mockups/index.html) locall
 
 ## API reference
 
-The [OpenAPI specification](docs/api/openapi.yaml) describes the payloads. The [Express app](backend/src/app.ts) implements health, authentication, operator lookup, ticket creation, listing and details, assignment, transitions, history, comments and notifications. Listing combines status with an inclusive UTC start and exclusive UTC end.
+The [OpenAPI specification](docs/api/openapi.yaml) describes the payloads. The [Express app](backend/src/app.ts) implements health, demo sessions, operator lookup, ticket creation, listing and details, assignment, transitions, history, comments and notifications. Listing combines status with an inclusive UTC start and exclusive UTC end.
 
 ## Testing and validation
 
@@ -142,7 +137,7 @@ npm test
 npm run build
 ```
 
-At `1bcaefa` both packages passed all five checks with 116 isolated backend tests and 13 frontend tests. Local verification used MySQL 8.4.13 over TLS 1.3 with restricted access. Certificate checks accepted localhost and 127.0.0.1 and rejected a mismatched hostname. Connected checks covered session persistence across backend restart, expiry, CSRF, logout, rollback and competing writes.
+Local checks passed for 104 backend and 9 frontend tests. The live MySQL suite also verified session deadlines, concurrent transitions and rollback after a forced history failure.
 
 ### Optional integration checks
 
@@ -158,7 +153,7 @@ For browser checks use installed Microsoft Edge from `frontend/`. Stop local ser
 - `node tests/preview.mjs` checks the compiled frontend against a stub backend.
 - `node tests/live.mjs` starts its own processes and writes synthetic incidents to the retained database. It needs both builds, the configured local environment and free ports 3000, 5173 and 4173. To resume an interrupted run, append its printed eight-character lowercase hexadecimal label as the first argument to the same command.
 
-Edge verification covered full workflows at 1440 and 390 px, layout and filtering at 1280, 768 and 360 px and compiled preview at 1280 px.
+Edge verification with the direct-entry application covered full workflows at 1440 and 390 px, layout and filtering at 1280, 768 and 360 px and compiled preview at 1280 px.
 
 ## Deployment and limitations
 

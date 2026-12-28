@@ -1,6 +1,6 @@
 # Maintenance Tickets release checklist
 
-The source and three design artifacts are public. Local workflows were verified at `1bcaefa`. On a clean checkout of `68fd440` without a local environment file, dependency installation, type checking, linting, formatting checks, builds and all 129 isolated tests passed across both packages. Fresh database setup and connected startup still need verification from that checkout. Recheck the final revision before submission. Deployment, external demo access and submission remain pending.
+Direct entry passed local checks with real MySQL. The public app URL and final submission receipt remain pending.
 
 ## Mandatory acceptance conditions
 
@@ -11,22 +11,22 @@ Section 8 of the challenge lists these conditions for admission to grading.
 - [ ] Confirm that the deployed application is accessible at a public URL.
 - [ ] Run the project locally by following the README.
 - [ ] Verify that code, commits, variable names and the README are in English.
-- [ ] Include frontend, backend and stored procedure source in the repository.
+- [x] Include frontend, backend and stored procedure source in the repository.
 - [ ] Submit the prototype of the system screens.
 - [ ] Include all prompts used for AI assistance in `PROMPTS.md`, as required when AI was used.
-- [ ] Move a ticket through valid states, verify recorded history and confirm rejection of invalid transitions.
+- [x] Move a ticket through valid states, verify recorded history and confirm rejection of invalid transitions.
 
 ## Google Form resources
 
-Supply five URLs in this order. Reopen each signed out before submission. The current sign-in says “Use your local demo account credentials.” Provide public demo instructions only after deployment and external verification. Neither localhost nor the prototype qualifies as the application URL.
+Supply five URLs in this order. Verify each in a new browser profile. The application must open directly as Alex.
 
-| #   | Resource and local evidence                                                                                                                    | Intended public target and final check                                                                                                                                                                                        | Status                             |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| 1   | Public repository URL · [Frontend](../frontend/), [backend](../backend/), [schema](../database/schema/), [procedures](../database/procedures/) | [Public repository](https://github.com/Chong2405/fractal-maintenance-tickets). Inspect source and clear, progressive English commits without signing in.                                                                      | Public page verified               |
-| 2   | Deployed application URL · [Access instructions](../README.md)                                                                                 | HTTPS app. Reach sign-in, use both roles and verify the full workflow and saved data.                                                                                                                                         | Deployment and demo access pending |
-| 3   | Sequence diagram URL · [PNG](diagrams/sequence.png) · [Mermaid](diagrams/sequence.mmd)                                                         | [Public file](https://github.com/Chong2405/fractal-maintenance-tickets/blob/main/docs/diagrams/sequence.png). Trace the reporter and operator through frontend, API and database for creation, transition and history writes. | Public page verified               |
-| 4   | Entity-relationship diagram URL · [PNG](diagrams/erd.png) · [Mermaid](diagrams/erd.mmd)                                                        | [Public file](https://github.com/Chong2405/fractal-maintenance-tickets/blob/main/docs/diagrams/erd.png). Inspect entities, fields, primary and foreign keys, and one ticket to many events and comments.                      | Public page verified               |
-| 5   | Interface mockup URL · [PDF](mockups/prototype.pdf) · [Interactive prototype](mockups/index.html)                                              | [Public file](https://github.com/Chong2405/fractal-maintenance-tickets/blob/main/docs/mockups/prototype.pdf). Open creation, board, details, operator actions, history and responsive layouts.                                | Public page verified               |
+| #   | Resource and local evidence                                                                                                                    | Intended public target and final check                                                                                                                                                                                        | Status               |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| 1   | Public repository URL · [Frontend](../frontend/), [backend](../backend/), [schema](../database/schema/), [procedures](../database/procedures/) | [Public repository](https://github.com/Chong2405/fractal-maintenance-tickets). Inspect source and clear, progressive English commits without signing in.                                                                      | Public page verified |
+| 2   | Deployed application URL · [Access instructions](../README.md)                                                                                 | Verify direct entry and all four choices                                                                                                                                                                                      | Pending              |
+| 3   | Sequence diagram URL · [PNG](diagrams/sequence.png) · [Mermaid](diagrams/sequence.mmd)                                                         | [Public file](https://github.com/Chong2405/fractal-maintenance-tickets/blob/main/docs/diagrams/sequence.png). Trace the reporter and operator through frontend, API and database for creation, transition and history writes. | Public page verified |
+| 4   | Entity-relationship diagram URL · [PNG](diagrams/erd.png) · [Mermaid](diagrams/erd.mmd)                                                        | [Public file](https://github.com/Chong2405/fractal-maintenance-tickets/blob/main/docs/diagrams/erd.png). Inspect entities, fields, primary and foreign keys, and one ticket to many events and comments.                      | Public page verified |
+| 5   | Interface mockup URL · [PDF](mockups/prototype.pdf) · [Interactive prototype](mockups/index.html)                                              | [Public file](https://github.com/Chong2405/fractal-maintenance-tickets/blob/main/docs/mockups/prototype.pdf). Open creation, board, details, operator actions, history and responsive layouts.                                | Public page verified |
 
 - [ ] Answer **Yes** to the AI-use question.
 - [ ] Review the next form page for additional fields. Its contents are pending verification.
@@ -41,19 +41,19 @@ Supply five URLs in this order. Reopen each signed out before submission. The cu
 
 ## Manual workflow
 
-Use two reporters and two operators. Record the ticket ID and compare the history after each action. **Core** covers the challenge workflow. **Project** covers the chosen roles, authentication and diagnosis rules. **Bonus** identifies the three additional features. Assignment is required to start work in this implementation.
+Use two reporters and two operators. Record the ticket ID and compare the history after each action. **Core** covers the challenge workflow. **Project** covers the chosen roles, demo sessions and diagnosis rules. **Bonus** identifies the three additional features. Assignment is required to start work in this implementation.
 
-1. [ ] **Project** — Sign in as a reporter, reload and verify the same identity. Try invalid credentials separately (AC-001, AC-003, AC-046).
+1. [ ] Open the board as Alex and create a ticket.
 2. [ ] **Core** — Submit a title, asset code and description. Find the new unassigned `PENDING` ticket and its single `CREATED` event with the correct actor (AC-006).
-3. [ ] **Project** — Sign out. Confirm the old session fails and private views clear. A second reporter must receive no access through lists, direct IDs, comments or history (AC-004, AC-008, AC-051).
-4. [ ] **Project** — Sign in as an operator. Find both reporters' tickets. Attempt to start unassigned work and confirm rejection (AC-002, AC-009, AC-034).
+3. [ ] Select Casey. Verify reporter isolation and clearing of stale state.
+4. [ ] Select Jordan. Verify both reporters’ tickets are visible.
 5. [ ] **Bonus** — Self-assign, repeat the assignment and check that only one event exists. Assign another ticket to a colleague and check its recipient (AC-018, AC-035, AC-038, AC-043).
 6. [ ] **Core** — Attempt a direct jump to Resolved with a diagnosis. Verify a controlled rejection and unchanged history. Select **Start Work** as the assignee and confirm `IN_PROGRESS` with one status event (AC-010, AC-013).
 7. [ ] **Bonus** — Reassign while in progress. Check both assignees in history, unchanged status and immediate loss of transition authority for the former assignee (AC-036).
 8. [ ] **Project and core** — As the new assignee, try a blank or short diagnosis, then resolve with a valid diagnosis. Verify `RESOLVED`, the final operator and diagnosis in the status event. Reject reopening and reassignment (AC-011, AC-012, AC-014, AC-037).
 9. [ ] **Core** — Add a comment after resolution. Reload as the original reporter and verify chronological, append-only history, actor attribution and retained status (AC-017, AC-027, AC-028).
 10. [ ] **Bonus** — Combine status and inclusive local creation dates, then clear filters. Verify reporter start and resolution notifications, operator assignment notifications and suppression of self-notifications (AC-024–AC-026, AC-035, AC-043).
-11. [ ] **Project** — Check CSRF renewal and both session deadlines. Repeat login for the same and another account. Valid proof returns 409 and preserves identity, session ID and token. Invalid proof returns 403 (AC-047–AC-055).
+11. [ ] Check rotation of session and CSRF proof, both deadlines and invalid identity rejection.
 
 ## Database integrity
 
@@ -64,19 +64,19 @@ Local MySQL checks covered real sessions, rollback and concurrent writes. A pers
 - [ ] Force history insertion failure and verify rollback. Compare rows before and after invalid transitions and unauthorized assignments (AC-022, AC-029).
 - [ ] Race two starts and then race reassignment against transition. Verify one valid outcome per committed order and current-assignee checks under lock (AC-023, AC-040).
 - [ ] Reconnect and verify persistent events and comments. A minimal completed ticket has four ordered events (AC-027).
-- [ ] Verify [session table](../database/schema/004_sessions.sql) installation, restricted access, trusted TLS, session persistence across requests and server-side invalidation on logout or expiration.
+- [x] Verify MySQL session persistence, TLS, expiry and invalidation on switch.
 
 ## Public repository readiness
 
 - [ ] Review English code, comments, commits, README and API documentation. Check meaningful progression and separation of business rules from controllers.
 - [ ] Confirm both source trees, npm lockfiles, SQL files and public artifacts are included. Check environment examples for placeholders and exclude secrets, private configuration, attachments and local-only dependencies.
 - [ ] Open every relative link and image from a clean checkout. Reproduce dependency installation, database setup and startup using the README.
-- [ ] In each package run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` and `npm run build`. Review the isolated database validation results.
+- [x] In each package run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` and `npm run build`. Review the isolated database validation results.
 
 ## Deployment readiness
 
 - [ ] Open the public HTTPS URL signed out. Check the frontend, refreshed routes, mobile controls and backend health.
-- [ ] Inspect the `sid` cookie for HttpOnly, Secure, SameSite=Lax and Path=/. Verify authentication, CSRF and sign-out with the deployed origin.
+- [ ] Inspect sid cookie flags and verify switching and CSRF over public HTTPS.
 - [ ] Verify database connectivity, stored procedure execution and durable history through the full reporter and operator workflow. Refresh the browser and confirm saved state.
 
 ## Evaluation coverage
@@ -99,7 +99,7 @@ The base rubric totals **100 points** with a passing threshold of **70**. States
 | R2.12 | Clear README and English code               |       4 | Clean-checkout run and language review                                               | Builds passed. Fresh setup and English pending |
 |       | **Total**                                   | **100** |                                                                                      |                                                |
 
-**Bonus, up to 10 points combined.** Verify operator assignment, status and date filters, and simulated status-change notifications. Authentication and session policy are project decisions outside the bonus allocation.
+**Bonus, up to 10 points combined.** Verify operator assignment, status and date filters, and simulated status-change notifications. Persona selection and session policy are project decisions outside the bonus allocation.
 
 ## Final submission
 

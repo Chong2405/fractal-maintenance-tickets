@@ -3,16 +3,10 @@ info:
   title: Maintenance Ticket Management API
   version: 0.1.0
   description: |
-    All 14 operations have been implemented and verified locally with Express and MySQL.
-    Sessions persist in MySQL through express-session and express-mysql-session
-    using the application's shared mysql2 pool.
-    Store only Argon2id password hashes. Keep authentication tokens out of localStorage.
-    Enforce expiration on the server at 30 minutes of inactivity or 8 hours
-    from successful login, whichever comes first. Activity resets only the
-    idle deadline. The absolute deadline never moves. Expiration requires sign-in again.
-    Use same-origin JSON and server-side sessions. Protected operations use the
-    authenticated session for identity and permissions. All writes require the
-    session cookie and X-CSRF-Token, including login with its anonymous session.
+    A shared synthetic demo opens as Alex. Any visitor can select any of four personas.
+    Sessions persist in MySQL for 30 idle minutes or eight hours maximum.
+    All writes require the session cookie and X-CSRF-Token.
+    Changing identity rotates the cookie and proof.
     Reject undeclared body fields. Return controlled errors without internal details.
     Ticket changes and history commit together. Rejected transactions leave both
     unchanged. A response can fail after commit. Check the ticket and its history
@@ -24,7 +18,7 @@ security:
   - sessionCookie: []
 tags:
   - name: Health
-  - name: Authentication
+  - name: Demo
   - name: Operators
   - name: Tickets
   - name: Notifications
@@ -49,45 +43,20 @@ paths:
                   status: {type: string, const: ok}
               example: {status: ok}
         '500': {$ref: '#/components/responses/InternalError'}
-  /auth/csrf:
+  /demo/session:
     get:
-      tags: [Authentication]
-      operationId: getCsrfToken
-      summary: Obtain CSRF proof before login or for the current session
-      description: |
-        Reuse the current session or establish an anonymous one. Bind the token
-        to that session and keep it in client memory. Fetch again after login.
+      tags: [Demo]
+      operationId: getDemoSession
+      summary: Open as Alex or restore the active persona
       security: []
       responses:
-        '200':
-          description: CSRF token for the current browser session.
-          headers:
-            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
-            Cache-Control: {$ref: '#/components/headers/NoStore'}
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                required: [csrfToken]
-                properties:
-                  csrfToken: {type: string, minLength: 1}
-        '500': {$ref: '#/components/responses/InternalError'}
-  /auth/login:
-    post:
-      tags: [Authentication]
-      operationId: login
-      summary: Sign in as a reporter or operator
-      description: |
-        Use the cookie and proof from GET /auth/csrf. Missing or invalid proof
-        returns 403. With valid proof, a valid authenticated session returns
-        409 even when the submitted credentials are for the current user.
-        Sign out before signing in again. The conflict preserves the identity,
-        session identifier and CSRF token.
-        For anonymous sign-in, both roles use email and password. Verify the
-        Argon2id hash. On success regenerate the session, invalidate the old
-        identifier and proof, issue a fresh sid cookie and start both deadlines.
-        Fetch new proof from GET /auth/csrf before the next write.
+        '200': {$ref: '#/components/responses/DemoSession'}
+        '503': {description: Demo identities unavailable}
+  /demo/identity:
+    put:
+      tags: [Demo]
+      operationId: switchIdentity
+      summary: Select a demo persona without changing any ticket
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -98,75 +67,16 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [email, password]
+              required: [identity]
               properties:
-                email: {type: string, format: email, maxLength: 254}
-                password: {type: string, format: password, minLength: 1, writeOnly: true}
+                identity: {type: string, enum: [alex, casey, jordan, morgan]}
       responses:
-        '200':
-          description: Signed-in user.
-          headers:
-            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
-            Cache-Control: {$ref: '#/components/headers/NoStore'}
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/User'}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '401':
-          description: Invalid credentials. Use the same message for unknown email and wrong password.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Error'}
-              example: {error: Invalid email or password}
-        '403': {$ref: '#/components/responses/InvalidCsrf'}
-        '409':
-          description: |
-            The session is already authenticated and CSRF proof is valid.
-            Applies to the same or a different account. Sign out before signing
-            in again. The original identity, session identifier and CSRF token
-            remain unchanged.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Error'}
-              example: {error: Sign out before signing in again}
-        '422': {$ref: '#/components/responses/ValidationError'}
-        '500': {$ref: '#/components/responses/InternalError'}
-  /auth/me:
-    get:
-      tags: [Authentication]
-      operationId: getCurrentUser
-      summary: Get the signed-in reporter or operator
-      description: Restore identity on reload only while the server session is valid under both deadlines.
-      responses:
-        '200':
-          description: User identified by the active session.
-          headers:
-            Cache-Control: {$ref: '#/components/headers/NoStore'}
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/User'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '500': {$ref: '#/components/responses/InternalError'}
-  /auth/logout:
-    post:
-      tags: [Authentication]
-      operationId: logout
-      summary: Invalidate the authenticated session for either role
-      description: Immediately invalidate the server session and expire its cookie. Subsequent reuse returns 401 on protected operations.
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      responses:
-        '204':
-          description: Session invalidated. Discard local CSRF proof and private cached data.
-          headers:
-            Set-Cookie:
-              description: Clear the same cookie with Max-Age=0 and matching scope.
-              schema: {type: string}
-        '400': {$ref: '#/components/responses/BadRequest'}
+        '200': {$ref: '#/components/responses/DemoSession'}
+        '400': {description: Malformed JSON}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/InvalidCsrf'}
-        '500': {$ref: '#/components/responses/InternalError'}
+        '422': {description: Invalid selection}
+        '503': {description: Demo identities unavailable}
   /operators:
     get:
       tags: [Operators]
@@ -502,14 +412,12 @@ components:
       in: cookie
       name: sid
       description: |
-        Opaque HttpOnly cookie for a MySQL-backed server session. Login uses
-        an anonymous session. Other protected operations require authentication.
-        A missing, expired or invalidated authenticated session returns 401.
+        HttpOnly browser cookie for the current demo selection.
     csrfHeader:
       type: apiKey
       in: header
       name: X-CSRF-Token
-      description: Session-bound proof from GET /auth/csrf. Required alongside the cookie on every POST and PUT.
+      description: Session-bound proof from GET /demo/session or the last switch.
   headers:
     SessionCookie:
       description: Set sid when establishing or rotating the session. Use Path=/, HttpOnly, SameSite=Lax and Secure over HTTPS.
@@ -525,6 +433,11 @@ components:
       description: Positive ticket identifier. Invalid syntax or range returns 400.
       schema: {$ref: '#/components/schemas/Id'}
   responses:
+    DemoSession:
+      description: Current persona, choices and session-bound proof.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/DemoSession'}
     BadRequest:
       description: Malformed JSON, invalid path identifier or invalid query, including reversed or empty time ranges.
       content:
@@ -537,16 +450,14 @@ components:
               value: {error: createdFrom must precede createdBefore}
     Unauthorized:
       description: |
-        Missing, expired or invalidated authenticated session. Return 401 before
-        checking permissions or write proof. Clear identity, private client data
-        and CSRF proof and return to sign-in. For a previously authenticated
-        view show "Your session has expired. Please sign in again."
+        Missing, expired or invalidated demo session. Discard old workspace data
+        and restore the current selection before any further action.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
-          example: {error: Authentication required}
+          example: {error: Refresh the demo session}
     InvalidCsrf:
-      description: Missing or invalid CSRF proof, including a missing anonymous cookie at login.
+      description: Missing or invalid CSRF proof.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
@@ -625,6 +536,24 @@ components:
       pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$'
       description: Valid UTC instant with a trailing Z. Preserve MySQL DATETIME(6) precision.
       examples: ['2026-12-26T15:03:00.000123Z']
+    DemoSession:
+      type: object
+      required: [user, identities, csrfToken]
+      properties:
+        user: {$ref: '#/components/schemas/User'}
+        csrfToken: {type: string, minLength: 1}
+        identities:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            type: object
+            required: [id, displayName, role, key]
+            properties:
+              id: {$ref: '#/components/schemas/Id'}
+              displayName: {type: string}
+              role: {type: string, enum: [REPORTER, OPERATOR]}
+              key: {type: string, enum: [alex, casey, jordan, morgan]}
     User:
       type: object
       additionalProperties: false
@@ -721,7 +650,7 @@ components:
       type: object
       additionalProperties: false
       description: |
-        One committed ticket_history row. Actor is the authenticated user at
+        One committed ticket_history row. Actor is the selected persona at
         write time. Assignee references describe that event, irrespective of
         later changes. Unused fields are explicitly null.
       required:
