@@ -27,7 +27,7 @@ Set-Location frontend
 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-Open <http://127.0.0.1:5173>. The browser requests relative `/api` paths. The [Vite proxy](frontend/vite.config.ts) forwards them to port 3000. The API base setting in the [frontend example](frontend/.env.example) is unused.
+Open <http://127.0.0.1:5173>. The browser requests relative `/api` paths. The [Vite proxy](frontend/vite.config.ts) forwards them to port 3000. The [frontend example](frontend/.env.example) documents this proxy. No frontend environment variables are required.
 
 ## First installation on Windows
 
@@ -69,7 +69,7 @@ The application says “Use your local demo account credentials.” Privately op
 
 | Layer                 | Technology and rationale                                                                                                                                                                                                                                                                                                                                                       |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Frontend              | React provides reusable components for the board, ticket details and forms. The shell uses Vite, Tailwind CSS, Lucide React and TanStack Query. shadcn/ui is configured. React Hook Form and Zod are declared for form integration.                                                                                                                                            |
+| Frontend              | React provides reusable components for the board, ticket details and forms. Vite builds the app. Tailwind CSS and Lucide React provide styling and icons. TanStack Query manages server data. The app uses React Hook Form and Zod for forms and validation. shadcn/ui is configured.                                                                                          |
 | Backend               | Node.js supports a shared TypeScript toolchain and suits the candidate's experience. TypeScript types the application boundaries and database results, with Zod for runtime validation. Express keeps routing and middleware explicit. mysql2 uses a connection pool and direct SQL. The backend verifies Argon2id hashes and uses express-session with express-mysql-session. |
 | Database              | Oracle MySQL 8.4 with InnoDB provides foreign keys, stored procedures, transactions and row locks for state changes and history.                                                                                                                                                                                                                                               |
 | Quality and contracts | Vitest, Supertest, ESLint and Prettier support automated tests and code checks. OpenAPI 3.1 describes the API, and Mermaid provides editable diagrams.                                                                                                                                                                                                                         |

@@ -25,22 +25,22 @@ Keep session IDs out of JSON and application JavaScript. Keep authentication tok
 
 Paths below are relative to `/api`. A visible ticket is one the reporter created or any ticket viewed by an operator. List, detail, history, comments and notifications enforce visibility on the server, including direct requests by ID.
 
-| Method and path | Access | Success |
-| --- | --- | --- |
-| `GET /health` | Public | 200 `{"status":"ok"}` |
-| `GET /auth/csrf` | Public or signed in | 200 session-bound CSRF token |
-| `POST /auth/login` | Anonymous session with valid CSRF proof for successful sign-in | 200 user and rotated cookie |
-| `GET /auth/me` | Either role | 200 current user |
-| `POST /auth/logout` | Either role | 204 empty response |
-| `GET /operators` | Operator | 200 eligible operators, including self |
-| `GET /tickets` | Either role | 200 filtered visible tickets |
-| `POST /tickets` | Reporter | 201 created ticket |
-| `GET /tickets/{ticketId}` | Visible ticket | 200 current ticket |
-| `PUT /tickets/{ticketId}/assignee` | Operator | 200 `changed` and `ticket` |
-| `POST /tickets/{ticketId}/transitions` | Current assigned operator | 200 updated ticket |
-| `GET /tickets/{ticketId}/history` | Visible ticket | 200 chronological events |
-| `POST /tickets/{ticketId}/comments` | Visible ticket | 201 comment event |
-| `GET /notifications` | Either role | 200 recent relevant events |
+| Method and path                        | Access                                                         | Success                                |
+| -------------------------------------- | -------------------------------------------------------------- | -------------------------------------- |
+| `GET /health`                          | Public                                                         | 200 `{"status":"ok"}`                  |
+| `GET /auth/csrf`                       | Public or signed in                                            | 200 session-bound CSRF token           |
+| `POST /auth/login`                     | Anonymous session with valid CSRF proof for successful sign-in | 200 user and rotated cookie            |
+| `GET /auth/me`                         | Either role                                                    | 200 current user                       |
+| `POST /auth/logout`                    | Either role                                                    | 204 empty response                     |
+| `GET /operators`                       | Operator                                                       | 200 eligible operators, including self |
+| `GET /tickets`                         | Either role                                                    | 200 filtered visible tickets           |
+| `POST /tickets`                        | Reporter                                                       | 201 created ticket                     |
+| `GET /tickets/{ticketId}`              | Visible ticket                                                 | 200 current ticket                     |
+| `PUT /tickets/{ticketId}/assignee`     | Operator                                                       | 200 `changed` and `ticket`             |
+| `POST /tickets/{ticketId}/transitions` | Current assigned operator                                      | 200 updated ticket                     |
+| `GET /tickets/{ticketId}/history`      | Visible ticket                                                 | 200 chronological events               |
+| `POST /tickets/{ticketId}/comments`    | Visible ticket                                                 | 201 comment event                      |
+| `GET /notifications`                   | Either role                                                    | 200 recent relevant events             |
 
 ## Ticket writes and validation
 
@@ -48,13 +48,13 @@ Use camelCase for JSON and query keys, snake_case for SQL columns and uppercase 
 
 Validate submitted text as strings with at least one non-whitespace character. Limits are inclusive and count Unicode code points. Reject missing required fields, nulls, wrong types, extra fields, blank text and out-of-range lengths with `422`. Omit an unused optional comment.
 
-| Action | Request body fields | Committed effect |
-| --- | --- | --- |
-| Create | `title` 3–150, `assetCode` 1–100, `description` 10–2,000 | Generate ID and UTC timestamp. Create an unassigned `PENDING` ticket owned by the session reporter and append `CREATED`. |
-| Assign | `operatorId` of an existing operator | Set the assignee and append `ASSIGNED` or `REASSIGNED`. Preserve status. |
-| Start work | `targetStatus: IN_PROGRESS`, optional `comment` 1–1,000 | Require `PENDING`. Append one `STATUS_CHANGED` with any start comment. |
-| Resolve | `targetStatus: RESOLVED`, required `diagnosis` 5–2,000 | Require `IN_PROGRESS`. Preserve the final assignee and record the diagnosis in the single `STATUS_CHANGED` event. |
-| Comment | `comment` 1–1,000 | Append `COMMENTED` in any status, including `RESOLVED`. Preserve status and assignment. |
+| Action     | Request body fields                                      | Committed effect                                                                                                         |
+| ---------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Create     | `title` 3–150, `assetCode` 1–100, `description` 10–2,000 | Generate ID and UTC timestamp. Create an unassigned `PENDING` ticket owned by the session reporter and append `CREATED`. |
+| Assign     | `operatorId` of an existing operator                     | Set the assignee and append `ASSIGNED` or `REASSIGNED`. Preserve status.                                                 |
+| Start work | `targetStatus: IN_PROGRESS`, optional `comment` 1–1,000  | Require `PENDING`. Append one `STATUS_CHANGED` with any start comment.                                                   |
+| Resolve    | `targetStatus: RESOLVED`, required `diagnosis` 5–2,000   | Require `IN_PROGRESS`. Preserve the final assignee and record the diagnosis in the single `STATUS_CHANGED` event.        |
+| Comment    | `comment` 1–1,000                                        | Append `COMMENTED` in any status, including `RESOLVED`. Preserve status and assignment.                                  |
 
 **Assignment.** Operators can assign to themselves or another operator. Allow reassignment in Pending and In Progress. Check permissions, ticket existence, open status and target eligibility before duplicate detection. A missing target user or a reporter as target gives `422`. The same eligible assignee returns `200` with `changed: false` and the current ticket, with no write, event or notification. Show “Already assigned to this operator.” A change returns `changed: true` and transfers transition authority immediately.
 
@@ -86,15 +86,15 @@ The bell returns the latest 20 eligible committed events in reverse history orde
 
 The centralized handler returns a single safe English `error` string. Preserve the foundation responses for malformed JSON, unknown routes and unexpected failures. The example conflict response is `{"error":"Invalid status transition"}`.
 
-| HTTP | Meaning |
-| --- | --- |
-| 400 | Malformed JSON (`Malformed JSON`), invalid path ID, invalid query or date range |
-| 401 | Login returns `Invalid email or password` for invalid credentials. Protected operations return `Authentication required` for an absent, expired or invalidated session. |
-| 403 | `Invalid CSRF token` for missing or invalid proof. `Access denied` for a disallowed role or a different current assignee. Reject reporter requests for operator-only actions independently of ticket existence. |
-| 404 | `Ticket not found` for both missing tickets and another reporter's private ticket on detail, history and comment requests. Unknown routes retain `Route not found`. |
-| 409 | Repeat login with a valid authenticated session and valid CSRF proof. Example response body `{"error":"Sign out before signing in again"}`. Ticket conflicts include an unassigned transition, disallowed status pair, frozen assignment, already resolved ticket or competing state change. |
-| 422 | Well-formed JSON that violates body rules, including an ineligible assignment target |
-| 500 | `Internal server error` for unexpected failures, including failed history persistence |
+| HTTP | Meaning                                                                                                                                                                                                                                                                                      |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | Malformed JSON (`Malformed JSON`), invalid path ID, invalid query or date range                                                                                                                                                                                                              |
+| 401  | Login returns `Invalid email or password` for invalid credentials. Protected operations return `Authentication required` for an absent, expired or invalidated session.                                                                                                                      |
+| 403  | `Invalid CSRF token` for missing or invalid proof. `Access denied` for a disallowed role or a different current assignee. Reject reporter requests for operator-only actions independently of ticket existence.                                                                              |
+| 404  | `Ticket not found` for both missing tickets and another reporter's private ticket on detail, history and comment requests. Unknown routes retain `Route not found`.                                                                                                                          |
+| 409  | Repeat login with a valid authenticated session and valid CSRF proof. Example response body `{"error":"Sign out before signing in again"}`. Ticket conflicts include an unassigned transition, disallowed status pair, frozen assignment, already resolved ticket or competing state change. |
+| 422  | Well-formed JSON that violates body rules, including an ineligible assignment target                                                                                                                                                                                                         |
+| 500  | `Internal server error` for unexpected failures, including failed history persistence                                                                                                                                                                                                        |
 
 ## Implementation checks
 

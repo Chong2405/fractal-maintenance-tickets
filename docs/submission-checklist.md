@@ -1,6 +1,6 @@
 # Maintenance Tickets release checklist
 
-The source and three design artifacts are public. Local workflows were verified at `1bcaefa`. Recheck the final revision before submission. Deployment, external demo access and submission remain pending.
+The source and three design artifacts are public. Local workflows were verified at `1bcaefa`. On a clean checkout of `68fd440` without a local environment file, dependency installation, type checking, linting, formatting checks, builds and all 129 isolated tests passed across both packages. Fresh database setup and connected startup still need verification from that checkout. Recheck the final revision before submission. Deployment, external demo access and submission remain pending.
 
 ## Mandatory acceptance conditions
 
@@ -83,21 +83,21 @@ Local MySQL checks covered real sessions, rollback and concurrent writes. A pers
 
 The base rubric totals **100 points** with a passing threshold of **70**. States below describe evidence available for review. The evaluator assigns the score.
 
-| ID    | Criterion                                   |  Points | Evidence                                                                             | Verification state                              |
-| ----- | ------------------------------------------- | ------: | ------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| R2.1  | Creation form and status panel or list      |      10 | Mockup and working board                                                             | Local React workflow verified                   |
-| R2.2  | Valid backend state transitions             |      16 | Transition procedure and API workflow                                                | Local API and database verified                 |
-| R2.3  | Invalid transition blocking                 |      10 | Rejected skip, reversal and repeat with unchanged history                            | Local rejection checks passed                   |
-| R2.4  | Ticket-to-history referential integrity     |      10 | Foreign keys and orphan rejection                                                    | Schema checked                                  |
-| R2.5  | Stored procedure for transition and history |       8 | [Transition SQL](../database/procedures/003_transition_ticket.sql) and rollback case | Rollback verified locally                       |
-| R2.6  | Persistent events and comments              |       8 | History rows and reload                                                              | Connected browser and stored rows checked       |
-| R2.7  | Separation of responsibilities              |       8 | Architecture, controllers, services and repositories                                 | Source reviewed                                 |
-| R2.8  | Creation and transition sequence            |       8 | Sequence diagram                                                                     | Public PNG verified                             |
-| R2.9  | Ticket and history ERD                      |       6 | ERD and schema                                                                       | Public PNG verified                             |
-| R2.10 | Deployed public application                 |       8 | Signed-out URL and workflow                                                          | Deployment pending                              |
-| R2.11 | Public frontend, backend and procedures     |       4 | Repository and commit history                                                        | Public repository verified                      |
-| R2.12 | Clear README and English code               |       4 | Clean-checkout run and language review                                               | Clean checkout and final English review pending |
-|       | **Total**                                   | **100** |                                                                                      |                                                 |
+| ID    | Criterion                                   |  Points | Evidence                                                                             | Verification state                             |
+| ----- | ------------------------------------------- | ------: | ------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| R2.1  | Creation form and status panel or list      |      10 | Mockup and working board                                                             | Local React workflow verified                  |
+| R2.2  | Valid backend state transitions             |      16 | Transition procedure and API workflow                                                | Local API and database verified                |
+| R2.3  | Invalid transition blocking                 |      10 | Rejected skip, reversal and repeat with unchanged history                            | Local rejection checks passed                  |
+| R2.4  | Ticket-to-history referential integrity     |      10 | Foreign keys and orphan rejection                                                    | Schema checked                                 |
+| R2.5  | Stored procedure for transition and history |       8 | [Transition SQL](../database/procedures/003_transition_ticket.sql) and rollback case | Rollback verified locally                      |
+| R2.6  | Persistent events and comments              |       8 | History rows and reload                                                              | Connected browser and stored rows checked      |
+| R2.7  | Separation of responsibilities              |       8 | Architecture, controllers, services and repositories                                 | Source reviewed                                |
+| R2.8  | Creation and transition sequence            |       8 | Sequence diagram                                                                     | Public PNG verified                            |
+| R2.9  | Ticket and history ERD                      |       6 | ERD and schema                                                                       | Public PNG verified                            |
+| R2.10 | Deployed public application                 |       8 | Signed-out URL and workflow                                                          | Deployment pending                             |
+| R2.11 | Public frontend, backend and procedures     |       4 | Repository and commit history                                                        | Public repository verified                     |
+| R2.12 | Clear README and English code               |       4 | Clean-checkout run and language review                                               | Builds passed. Fresh setup and English pending |
+|       | **Total**                                   | **100** |                                                                                      |                                                |
 
 **Bonus, up to 10 points combined.** Verify operator assignment, status and date filters, and simulated status-change notifications. Authentication and session policy are project decisions outside the bonus allocation.
 

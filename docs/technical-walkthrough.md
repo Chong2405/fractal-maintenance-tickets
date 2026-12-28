@@ -6,13 +6,13 @@ Use the [local startup instructions](../README.md). Prepare separate browser pro
 
 1. **0:00–0:50 · Report.** As Alex, create “Pump vibration” for asset P-17 and describe when the vibration starts. Note the ID. Show Pending, no assignee and one CREATED event. Alex sees only Alex’s tickets.
 2. **0:50–1:40 · Assign.** As Jordan, locate the same ID across the operator board. Assign it to Jordan. Explain that assignment changes who may act while status stays Pending. Only the current assignee can start or resolve work.
-3. **1:40–2:40 · Repair.** Start work. Show why a blank diagnosis cannot resolve the ticket. Enter “Worn bearing caused shaft vibration” and resolve. The trimmed diagnosis must be 5–2,000 characters. Open history and point to the diagnosis inside the second status event.
+3. **1:40–2:40 · Repair.** Start work. Show why a blank diagnosis cannot resolve the ticket. Enter “Worn bearing caused shaft vibration” and resolve. The diagnosis must contain 5–2,000 Unicode code points and at least one non-whitespace character. Open history and point to the diagnosis inside the second status event.
 4. **2:40–3:25 · Verify persistence.** Add a separate comment, “Checked again after ten minutes.” Return to Alex, refresh, open the bell and filter by Resolved and today’s creation date. Reopen the ticket. Expect CREATED, ASSIGNED, STATUS_CHANGED, STATUS_CHANGED and COMMENTED in order.
 5. **3:25–4:00 · Explain handoff.** On a separate In Progress example, transfer work from Jordan to Morgan. Status stays unchanged. Jordan may comment but loses authority to resolve. Morgan receives the assignment notification. Keep this extra event separate from the five-event example.
 
 ## Trace one transition
 
-Follow the [sequence diagram](diagrams/sequence.png) from the [React UI](../frontend/src/App.tsx) to `POST /api/tickets/:ticketId/transitions`. The [Express app](../backend/src/app.ts) and [ticket router](../backend/src/routes/tickets.ts) apply session and CSRF checks. The [controller](../backend/src/controllers/tickets.ts) translates HTTP input, the [service](../backend/src/services/tickets.ts) checks the requested action and the [repository](../backend/src/repositories/procedures.ts) calls [sp_transition_ticket](../database/procedures/003_transition_ticket.sql).
+Follow the [sequence diagram](diagrams/sequence.png) from the [React UI](../frontend/src/App.tsx) to `POST /api/tickets/:ticketId/transitions`. The [Express app](../backend/src/app.ts) and [ticket router](../backend/src/routes/tickets.ts) apply session and CSRF checks. The [controller](../backend/src/controllers/tickets.ts) validates HTTP input. The [service](../backend/src/services/tickets.ts) calls [sp_transition_ticket](../database/procedures/003_transition_ticket.sql) through the [repository](../backend/src/repositories/procedures.ts), then reads the committed ticket.
 
 The procedure locks the ticket with `SELECT ... FOR UPDATE`, checks current state and assignment, updates the ticket and inserts one history row in the same transaction. A history failure rolls back the update. A rejected skip, reversal or repeat adds no event. A later comment is its own transaction.
 

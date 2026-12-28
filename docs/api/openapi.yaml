@@ -3,10 +3,9 @@ info:
   title: Maintenance Ticket Management API
   version: 0.1.0
   description: |
-    Approved API contract. The server entry point registers health and the four
-    authentication operations. Authentication integration verification is pending.
-    Use express-session and express-mysql-session with MySQL persistence.
-    Reuse the application's mysql2 pool where supported by compatible versions.
+    All 14 operations have been implemented and verified locally with Express and MySQL.
+    Sessions persist in MySQL through express-session and express-mysql-session
+    using the application's shared mysql2 pool.
     Store only Argon2id password hashes. Keep authentication tokens out of localStorage.
     Enforce expiration on the server at 30 minutes of inactivity or 8 hours
     from successful login, whichever comes first. Activity resets only the
@@ -15,8 +14,9 @@ info:
     authenticated session for identity and permissions. All writes require the
     session cookie and X-CSRF-Token, including login with its anonymous session.
     Reject undeclared body fields. Return controlled errors without internal details.
-    Commit ticket changes and their history together. Failed requests contribute
-    no ticket changes, history entries or success notifications.
+    Ticket changes and history commit together. Rejected transactions leave both
+    unchanged. A response can fail after commit. Check the ticket and its history
+    before retrying a write if the outcome is uncertain.
 servers:
   - url: /api
     description: Same origin as the web application
