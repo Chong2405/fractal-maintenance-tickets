@@ -1,0 +1,14 @@
+**
+!backend/
+!frontend/
+!backend/**
+!frontend/**
+**/node_modules
+**/dist
+**/.env*
+**/*.pem
+**/*.key
+**/tests
+**/coverage
+**/test-results
+**/playwright-report
