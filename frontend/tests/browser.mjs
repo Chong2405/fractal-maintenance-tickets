@@ -182,6 +182,7 @@ try {
       await page
         .getByRole("button", { name: "New ticket", exact: true })
         .click();
+      await checkAccessibility("Ticket creation dialog");
       assert.equal(
         await page.evaluate(() => document.activeElement?.getAttribute("name")),
         "title",
@@ -219,9 +220,11 @@ try {
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.getByRole("button", { name: /Printer offline/ }).click();
     await page.getByRole("button", { name: "Assign operator" }).click();
+    await checkAccessibility("Assignment dialog");
     await page.getByLabel("Choose operator").selectOption("2");
     await page.getByRole("button", { name: "Confirm assignment" }).click();
     await page.getByRole("button", { name: "Start Work" }).click();
+    await checkAccessibility("Start work dialog");
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.getByRole("button", { name: "Assign to me" }).click();
     await page.getByText("Already assigned to this operator.").waitFor();
