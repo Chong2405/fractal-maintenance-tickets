@@ -1,13 +1,13 @@
 # Maintenance Tickets release checklist
 
-Use this checklist to verify the release candidate for DTP-L2-2026. The design artifacts are available locally. Public links, deployment, integrated testing and submission are pending. Check each item against the version submitted for evaluation.
+The source and three design artifacts are public. Local workflows were verified at `1bcaefa`. Recheck the final revision before submission. Deployment, external demo access and submission remain pending.
 
 ## Mandatory acceptance conditions
 
 Section 8 of the challenge lists these conditions for admission to grading.
 
 - [ ] Submit every deliverable before the final deadline on Day 4.
-- [ ] Confirm that the repository is public and accessible.
+- [x] Confirm that the repository is public and accessible.
 - [ ] Confirm that the deployed application is accessible at a public URL.
 - [ ] Run the project locally by following the README.
 - [ ] Verify that code, commits, variable names and the README are in English.
@@ -18,15 +18,15 @@ Section 8 of the challenge lists these conditions for admission to grading.
 
 ## Google Form resources
 
-Supply five public URLs in the order below. The local links identify the files to publish. Verify every public target in a signed-out browser.
+Supply five URLs in this order. Reopen each signed out before submission. The current sign-in says “Use your local demo account credentials.” Provide public demo instructions only after deployment and external verification. Neither localhost nor the prototype qualifies as the application URL.
 
-| #   | Resource and local evidence                                                                                                                    | Intended public target and final check                                                                                                 | Status                             |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| 1   | Public repository URL · [Frontend](../frontend/), [backend](../backend/), [schema](../database/schema/), [procedures](../database/procedures/) | GitHub or GitLab repository. Inspect source and clear, progressive English commits without signing in.                                 | Publication pending                |
-| 2   | Deployed application URL · [Access instructions](../README.md)                                                                                 | HTTPS app. Reach sign-in, use both demo accounts and verify the full workflow and saved data.                                          | Deployment and demo access pending |
-| 3   | Sequence diagram URL · [PNG](diagrams/sequence.png) · [Mermaid](diagrams/sequence.mmd)                                                         | Direct readable image. Trace the reporter and operator through frontend, API and database for creation, transition and history writes. | Local export only                  |
-| 4   | Entity-relationship diagram URL · [PNG](diagrams/erd.png) · [Mermaid](diagrams/erd.mmd)                                                        | Direct readable image. Inspect entities, fields, primary and foreign keys, and one ticket to many events and comments.                 | Local export only                  |
-| 5   | Interface mockup URL · [PDF](mockups/prototype.pdf) · [Interactive prototype](mockups/index.html)                                              | Direct 13-page PDF. Open creation, board, details, operator actions, history and responsive layouts.                                   | Local export only                  |
+| #   | Resource and local evidence                                                                                                                    | Intended public target and final check                                                                                                                                                                                        | Status                             |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| 1   | Public repository URL · [Frontend](../frontend/), [backend](../backend/), [schema](../database/schema/), [procedures](../database/procedures/) | [Public repository](https://github.com/Chong2405/fractal-maintenance-tickets). Inspect source and clear, progressive English commits without signing in.                                                                      | Public page verified               |
+| 2   | Deployed application URL · [Access instructions](../README.md)                                                                                 | HTTPS app. Reach sign-in, use both roles and verify the full workflow and saved data.                                                                                                                                         | Deployment and demo access pending |
+| 3   | Sequence diagram URL · [PNG](diagrams/sequence.png) · [Mermaid](diagrams/sequence.mmd)                                                         | [Public file](https://github.com/Chong2405/fractal-maintenance-tickets/blob/main/docs/diagrams/sequence.png). Trace the reporter and operator through frontend, API and database for creation, transition and history writes. | Public page verified               |
+| 4   | Entity-relationship diagram URL · [PNG](diagrams/erd.png) · [Mermaid](diagrams/erd.mmd)                                                        | [Public file](https://github.com/Chong2405/fractal-maintenance-tickets/blob/main/docs/diagrams/erd.png). Inspect entities, fields, primary and foreign keys, and one ticket to many events and comments.                      | Public page verified               |
+| 5   | Interface mockup URL · [PDF](mockups/prototype.pdf) · [Interactive prototype](mockups/index.html)                                              | [Public file](https://github.com/Chong2405/fractal-maintenance-tickets/blob/main/docs/mockups/prototype.pdf). Open creation, board, details, operator actions, history and responsive layouts.                                | Public page verified               |
 
 - [ ] Answer **Yes** to the AI-use question.
 - [ ] Review the next form page for additional fields. Its contents are pending verification.
@@ -57,7 +57,7 @@ Use two reporters and two operators. Record the ticket ID and compare the histor
 
 ## Database integrity
 
-Isolated MySQL validation previously covered constraints, procedures, rollback, concurrent writes and repository access. Authentication tests used isolated sessions and mocked SQL. Verify the following through the integrated application using a disposable test database for fault and race cases.
+Local MySQL checks covered real sessions, rollback and concurrent writes. A persisted simple workflow showed `CREATED`, `ASSIGNED`, two `STATUS_CHANGED` events and a separate `COMMENTED`. Test reassignment separately. Use a disposable database for fault injection and races.
 
 - [ ] Confirm foreign keys reject orphan history and preserve user, ticket and assignee references (AC-031).
 - [ ] Verify atomic creation and exercise all four [procedures](../database/procedures/). Compare stored ticket state with its latest status event after each commit.
@@ -83,21 +83,21 @@ Isolated MySQL validation previously covered constraints, procedures, rollback, 
 
 The base rubric totals **100 points** with a passing threshold of **70**. States below describe evidence available for review. The evaluator assigns the score.
 
-| ID    | Criterion                                   |  Points | Evidence                                                                             | Verification state                        |
-| ----- | ------------------------------------------- | ------: | ------------------------------------------------------------------------------------ | ----------------------------------------- |
-| R2.1  | Creation form and status panel or list      |      10 | Mockup and working board                                                             | Prototype reviewed, React pending         |
-| R2.2  | Valid backend state transitions             |      16 | Transition procedure and API workflow                                                | Isolated SQL checked, integration pending |
-| R2.3  | Invalid transition blocking                 |      10 | Rejected skip, reversal and repeat with unchanged history                            | Isolated SQL checked, API pending         |
-| R2.4  | Ticket-to-history referential integrity     |      10 | Foreign keys and orphan rejection                                                    | Isolated schema checked                   |
-| R2.5  | Stored procedure for transition and history |       8 | [Transition SQL](../database/procedures/003_transition_ticket.sql) and rollback case | Isolated procedure checked                |
-| R2.6  | Persistent events and comments              |       8 | History rows and reload                                                              | Database checked, browser pending         |
-| R2.7  | Separation of responsibilities              |       8 | Architecture, controllers, services and repositories                                 | Partial implementation                    |
-| R2.8  | Creation and transition sequence            |       8 | Sequence diagram                                                                     | Local export reviewed                     |
-| R2.9  | Ticket and history ERD                      |       6 | ERD and schema                                                                       | Local export reviewed                     |
-| R2.10 | Deployed public application                 |       8 | Signed-out URL and workflow                                                          | Pending                                   |
-| R2.11 | Public frontend, backend and procedures     |       4 | Repository and commit history                                                        | Publication pending                       |
-| R2.12 | Clear README and English code               |       4 | Clean-checkout run and language review                                               | Draft available, final review pending     |
-|       | **Total**                                   | **100** |                                                                                      |                                           |
+| ID    | Criterion                                   |  Points | Evidence                                                                             | Verification state                              |
+| ----- | ------------------------------------------- | ------: | ------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| R2.1  | Creation form and status panel or list      |      10 | Mockup and working board                                                             | Local React workflow verified                   |
+| R2.2  | Valid backend state transitions             |      16 | Transition procedure and API workflow                                                | Local API and database verified                 |
+| R2.3  | Invalid transition blocking                 |      10 | Rejected skip, reversal and repeat with unchanged history                            | Local rejection checks passed                   |
+| R2.4  | Ticket-to-history referential integrity     |      10 | Foreign keys and orphan rejection                                                    | Schema checked                                  |
+| R2.5  | Stored procedure for transition and history |       8 | [Transition SQL](../database/procedures/003_transition_ticket.sql) and rollback case | Rollback verified locally                       |
+| R2.6  | Persistent events and comments              |       8 | History rows and reload                                                              | Connected browser and stored rows checked       |
+| R2.7  | Separation of responsibilities              |       8 | Architecture, controllers, services and repositories                                 | Source reviewed                                 |
+| R2.8  | Creation and transition sequence            |       8 | Sequence diagram                                                                     | Public PNG verified                             |
+| R2.9  | Ticket and history ERD                      |       6 | ERD and schema                                                                       | Public PNG verified                             |
+| R2.10 | Deployed public application                 |       8 | Signed-out URL and workflow                                                          | Deployment pending                              |
+| R2.11 | Public frontend, backend and procedures     |       4 | Repository and commit history                                                        | Public repository verified                      |
+| R2.12 | Clear README and English code               |       4 | Clean-checkout run and language review                                               | Clean checkout and final English review pending |
+|       | **Total**                                   | **100** |                                                                                      |                                                 |
 
 **Bonus, up to 10 points combined.** Verify operator assignment, status and date filters, and simulated status-change notifications. Authentication and session policy are project decisions outside the bonus allocation.
 

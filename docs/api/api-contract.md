@@ -1,6 +1,6 @@
 # Maintenance ticket API contract
 
-**Approved API contract.** The server entry point registers health and the four authentication routes. Authentication runtime behavior still needs integration verification. The remaining operations are the implementation target. The [OpenAPI specification](openapi.yaml) defines payloads and examples. The [requirements](../requirements.md), [data model](../diagrams/erd.mmd) and [sequence](../diagrams/sequence.mmd) govern business behavior.
+**Approved API contract.** All 14 operations are implemented and local authentication has been verified against MySQL. The [OpenAPI specification](openapi.yaml) defines payloads and examples. The [requirements](../requirements.md), [data model](../diagrams/erd.mmd) and [sequence](../diagrams/sequence.mmd) govern business behavior.
 
 ## Transport and identity
 
@@ -98,4 +98,4 @@ The centralized handler returns a single safe English `error` string. Preserve t
 
 ## Implementation checks
 
-Verify the selected store version's physical session schema and pool compatibility during implementation. Test session regeneration, CSRF renewal, both expiration boundaries, rejection of invalidated cookies and repeat login against AC-001–AC-005, AC-041 and AC-046–AC-055. Verify the same-origin deployment and private database network during Railway setup.
+Local integration checks covered the MySQL session store, CSRF, logout and both expiration deadlines. Keep regression coverage for AC-001–AC-005, AC-041 and AC-046–AC-055. Verify the same-origin deployment and private database network during Railway setup.
