@@ -140,10 +140,15 @@ try {
   const [tls] = await pool.query("SHOW SESSION STATUS LIKE 'Ssl_cipher'");
   assert.ok(tls[0]?.Value);
   sessions = await createSessionStore(pool);
+  let clock = Date.now();
   const app = createApp({
     ticketDatabase: pool,
     session: sessionMiddleware(sessions.store, sessionSecret, false),
-    dependencies: { users: userRepository(pool), renew: sessions.renew },
+    dependencies: {
+      users: userRepository(pool),
+      renew: sessions.renew,
+      now: () => clock,
+    },
     production: false,
   });
   server = createServer(app);
@@ -289,10 +294,35 @@ try {
     .set("X-CSRF-Token", reporter.token)
     .expect(204);
   await reporter.agent.get("/api/auth/me").expect(401);
+  stage = "session deadlines";
+  const minute = 60000;
+  const idle = await signIn("reporter@example.test");
+  clock += 29 * minute;
+  await idle.agent.get("/api/auth/me").expect(200);
+  clock += 29 * minute;
+  await idle.agent.get("/api/auth/me").expect(200);
+  clock += 30 * minute;
+  await idle.agent.get("/api/auth/me").expect(401);
+  // Start a new fixture aligned with the adapter clock before advancing time.
+  clock = Date.now();
+  const absolute = await signIn("operator@example.test");
+  for (let i = 0; i < 23; i++) {
+    clock += 20 * minute;
+    await absolute.agent.get("/api/auth/me").expect(200);
+  }
+  clock += 20 * minute - 1;
+  await absolute.agent.get("/api/auth/me").expect(200);
+  clock += 1;
+  await absolute.agent.get("/api/auth/me").expect(401);
   console.log(
     "Restricted TLS, real sessions and the four-event workflow passed.",
   );
-} catch {
+} catch (error) {
+  const code = /^[A-Z_0-9]+$/.test(error?.code ?? "")
+    ? error.code
+    : "CHECK_FAILED";
+  const http = /^expected (\d{3}).*got (\d{3})/.exec(error?.message ?? "");
+  console.error(code, http ? "expected " + http[1] + " got " + http[2] : "");
   console.error(
     `Live integration failed during ${stage}; no secrets or driver errors were printed.`,
   );

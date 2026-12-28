@@ -90,14 +90,15 @@ try {
   await writeFile(envPath, "", { flag: "wx" });
   envCreated = true;
   const aclScript = [
+    "$ErrorActionPreference='Stop'",
     "$id=[System.Security.Principal.WindowsIdentity]::GetCurrent().User",
     "$acl=New-Object System.Security.AccessControl.FileSecurity",
     "$acl.SetOwner($id)",
     "$acl.SetAccessRuleProtection($true,$false)",
     "$rule=New-Object System.Security.AccessControl.FileSystemAccessRule($id,'FullControl','Allow')",
     "$acl.AddAccessRule($rule)",
-    "Set-Acl -LiteralPath $env:FRACTAL_ENV_PATH -AclObject $acl",
-    "$check=Get-Acl -LiteralPath $env:FRACTAL_ENV_PATH",
+    "[IO.File]::SetAccessControl($env:FRACTAL_ENV_PATH,$acl)",
+    "$check=[IO.File]::GetAccessControl($env:FRACTAL_ENV_PATH)",
     "if(!$check.AreAccessRulesProtected -or $check.Access.Count -ne 1 -or $check.Access[0].IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -ne $id.Value){exit 1}",
   ].join("; ");
   const acl = spawnSync(
