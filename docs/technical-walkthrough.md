@@ -27,4 +27,3 @@ The procedure locks the ticket with `SELECT ... FOR UPDATE`, checks current stat
 **Why Node.js?** I chose Express for explicit middleware and a shared TypeScript toolchain with React. The brief listed .NET and Python. I understood from organizer guidance that the choice was flexible, though written approval remains unverified.
 
 **What remains unproven?** Local Edge and MySQL runs demonstrate the connected workflow. Public HTTPS access, production cookie behavior, Railway database connectivity and external demo access still need verification.
-
