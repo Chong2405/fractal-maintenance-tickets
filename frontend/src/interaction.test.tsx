@@ -142,3 +142,78 @@ it("clears the workspace after the server confirms sign out", async () => {
   expect(screen.queryByText(/Alex Reed/)).toBeNull();
   expect(screen.queryByRole("heading", { name: "New ticket" })).toBeNull();
 });
+
+it("clears the workspace and focuses email when a restored session expires", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me")
+        return Response.json({
+          id: 1,
+          displayName: "Alex Reed",
+          role: "REPORTER",
+        });
+      if (path === "/api/auth/csrf")
+        return Response.json({ csrfToken: "fixture-proof" });
+      if (path === "/api/tickets")
+        return Response.json(
+          { error: "Authentication required" },
+          { status: 401 },
+        );
+      return Response.json([]);
+    }),
+  );
+  render(<App />);
+  await screen.findByText("Your session has expired. Please sign in again.");
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByLabelText("Email")),
+  );
+  expect(screen.queryByText(/Alex Reed/)).toBeNull();
+});
+
+it("refreshes invalid CSRF proof without replaying the user's write", async () => {
+  let writes = 0,
+    proofs = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/auth/me")
+        return Response.json({
+          id: 1,
+          displayName: "Alex Reed",
+          role: "REPORTER",
+        });
+      if (path === "/api/auth/csrf") {
+        proofs++;
+        return Response.json({ csrfToken: "fixture-proof" });
+      }
+      if (path === "/api/tickets" && options?.method === "POST") {
+        writes++;
+        return Response.json({ error: "Invalid CSRF token" }, { status: 403 });
+      }
+      return Response.json([]);
+    }),
+  );
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText("Title"), {
+    target: { value: "Printer offline" },
+  });
+  fireEvent.change(screen.getByLabelText("Equipment or asset code"), {
+    target: { value: "P-12" },
+  });
+  fireEvent.change(screen.getByLabelText("Description"), {
+    target: { value: "Printer stops after starting." },
+  });
+  await waitFor(() => expect(proofs).toBeGreaterThan(0));
+  fireEvent.click(screen.getByRole("button", { name: "Create ticket" }));
+  await screen.findByText(
+    "Your security token was refreshed. Please submit again.",
+  );
+  expect(writes).toBe(1);
+  expect(proofs).toBeGreaterThanOrEqual(2);
+  expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe(
+    "Printer offline",
+  );
+});
