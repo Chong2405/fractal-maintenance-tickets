@@ -24,6 +24,7 @@ try {
     const page = await context.newPage();
     const reporter = { id: 1, displayName: "Alex Reed", role: "REPORTER" };
     const operator = { id: 2, displayName: "Jordan Blake", role: "OPERATOR" };
+    const nextOperator = { id: 3, displayName: "Morgan Lee", role: "OPERATOR" };
     let actor = reporter;
     let ticket;
     const history = [];
@@ -38,15 +39,18 @@ try {
       if (url.pathname === "/api/auth/csrf")
         return route.fulfill({ json: { csrfToken: "browser-fixture" } });
       if (url.pathname === "/api/auth/login") {
-        actor = route.request().postDataJSON().email.startsWith("jordan")
+        const email = route.request().postDataJSON().email;
+        actor = email.startsWith("jordan")
           ? operator
-          : reporter;
+          : email.startsWith("morgan")
+            ? nextOperator
+            : reporter;
         return route.fulfill({ json: actor });
       }
       if (url.pathname === "/api/auth/logout")
         return route.fulfill({ status: 204 });
       if (url.pathname === "/api/operators")
-        return route.fulfill({ json: [operator] });
+        return route.fulfill({ json: [operator, nextOperator] });
       if (url.pathname === "/api/notifications")
         return route.fulfill({
           json:
@@ -96,12 +100,17 @@ try {
         return route.fulfill({ status: 201, json: event });
       }
       if (url.pathname === "/api/tickets/9/assignee") {
-        if (ticket.assignee?.id === operator.id)
+        const target =
+          route.request().postDataJSON().operatorId === 3
+            ? nextOperator
+            : operator;
+        if (ticket.assignee?.id === target.id)
           return route.fulfill({ json: { changed: false, ticket } });
-        ticket.assignee = operator;
+        const eventType = ticket.assignee ? "REASSIGNED" : "ASSIGNED";
+        ticket.assignee = target;
         history.push({
           id: "2",
-          eventType: "ASSIGNED",
+          eventType,
           actor,
           occurredAt: ticket.createdAt,
           comment: null,
@@ -265,6 +274,40 @@ try {
     await page.getByRole("button", { name: "Add comment" }).click();
     await page.getByText("Confirmed after repair.").waitFor();
     assert.equal(history.length, 5);
+    // Start a fresh fixture state for a separate handoff scenario.
+    await page
+      .getByRole("dialog", { name: "Ticket details" })
+      .getByRole("button", { name: "Close" })
+      .click();
+    ticket = { ...ticket, status: "PENDING", assignee: operator };
+    history.length = 0;
+    if (width < 760)
+      await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("button", { name: "Sign Out" }).click();
+    await page.getByLabel("Email").fill("jordan@example.test");
+    await page.getByLabel("Password").fill("fixture");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("button", { name: /Printer offline/ }).click();
+    await page.getByRole("button", { name: "Assign operator" }).click();
+    await page.getByLabel("Choose operator").selectOption("3");
+    await page.getByRole("button", { name: "Confirm assignment" }).click();
+    await page.getByText("Assignee: Morgan Lee", { exact: true }).waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "Start Work" }).count(),
+      0,
+    );
+    await page
+      .getByRole("dialog", { name: "Ticket details" })
+      .getByRole("button", { name: "Close" })
+      .click();
+    if (width < 760)
+      await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("button", { name: "Sign Out" }).click();
+    await page.getByLabel("Email").fill("morgan@example.test");
+    await page.getByLabel("Password").fill("fixture");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("button", { name: /Printer offline/ }).click();
+    await page.getByRole("button", { name: "Start Work" }).waitFor();
     console.log(`Browser fixture passed at ${width}px`);
     await context.close();
   }
