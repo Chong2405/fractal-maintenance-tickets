@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -402,4 +403,76 @@ it("submits valid Unicode code point boundaries without UTF-16 truncation", asyn
   fireEvent.click(screen.getByRole("button", { name: "Create ticket" }));
   await screen.findByText("Ticket created.");
   expect(payload).toEqual(expected);
+});
+
+it("ignores a previous user's response whose JSON finishes after account change", async () => {
+  let finishJson: (value: unknown) => void = () => {
+    throw new Error("Missing deferred response");
+  };
+  const delayed = new Promise((resolve) => {
+    finishJson = resolve;
+  });
+  let notificationReads = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me")
+        return Response.json({
+          id: 1,
+          displayName: "Alex Reed",
+          role: "REPORTER",
+        });
+      if (path === "/api/auth/csrf")
+        return Response.json({ csrfToken: "fixture-proof" });
+      if (path === "/api/auth/logout")
+        return new Response(null, { status: 204 });
+      if (path === "/api/auth/login")
+        return Response.json({
+          id: 2,
+          displayName: "Jordan Blake",
+          role: "OPERATOR",
+        });
+      if (path === "/api/notifications") {
+        notificationReads++;
+        return { ok: true, status: 200, json: () => delayed } as Response;
+      }
+      return Response.json([]);
+    }),
+  );
+  render(<App />);
+  await screen.findByText(/Alex Reed/);
+  await waitFor(() =>
+    expect(
+      (screen.getByRole("button", { name: "Sign Out" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Notifications (0)" }));
+  await waitFor(() => expect(notificationReads).toBe(1));
+  fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+  fireEvent.change(await screen.findByLabelText("Email"), {
+    target: { value: "jordan@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("Password"), {
+    target: { value: "fixture" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByText(/Jordan Blake/);
+  await act(async () => {
+    finishJson([
+      {
+        id: "1",
+        ticketId: 9,
+        eventType: "STATUS_CHANGED",
+        actor: { id: 1, displayName: "Private", role: "REPORTER" },
+      },
+    ]);
+    await delayed;
+  });
+  expect(
+    screen.getByRole("button", { name: "Notifications (0)" }),
+  ).toBeTruthy();
+  expect(screen.queryByText(/Private/)).toBeNull();
+  expect(screen.queryByText("Request was canceled")).toBeNull();
 });

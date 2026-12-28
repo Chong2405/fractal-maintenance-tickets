@@ -57,6 +57,7 @@ class ApiError extends Error {
     this.status = status;
   }
 }
+class StaleRequest extends Error {}
 function bounded(min: number, max: number) {
   return z
     .string()
@@ -166,14 +167,19 @@ function Workspace() {
   const boardHeading = useRef<HTMLHeadingElement>(null);
   const emailInput = useRef<HTMLInputElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
+  function showError(error: unknown) {
+    if (!(error instanceof StaleRequest))
+      setMessage(error instanceof Error ? error.message : "Request failed");
+  }
   async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
     const current = generation.current;
     const response = await fetch("/api" + path, options);
-    if (current !== generation.current) throw new Error("Request was canceled");
+    if (current !== generation.current) throw new StaleRequest();
     if (!response.ok) {
       const error = (await response
         .json()
         .catch(() => ({ error: "Request failed" }))) as { error: string };
+      if (current !== generation.current) throw new StaleRequest();
       if (
         response.status === 401 &&
         path !== "/auth/login" &&
@@ -210,9 +216,10 @@ function Workspace() {
       }
       throw new ApiError(response.status, error.error);
     }
-    return response.status === 204
-      ? (undefined as T)
-      : (response.json() as Promise<T>);
+    if (response.status === 204) return undefined as T;
+    const data = (await response.json()) as T;
+    if (current !== generation.current) throw new StaleRequest();
+    return data;
   }
   async function proof() {
     const p = await api<{ csrfToken: string }>("/auth/csrf");
@@ -469,7 +476,7 @@ function Workspace() {
       generation.current++;
       setUser(u);
     } catch (e) {
-      setMessage((e as Error).message);
+      showError(e);
     } finally {
       setBusy(false);
     }
@@ -507,7 +514,7 @@ function Workspace() {
       setPassword("");
       setMessage("");
     } catch (e) {
-      setMessage((e as Error).message);
+      showError(e);
     } finally {
       setBusy(false);
     }
@@ -542,6 +549,7 @@ function Workspace() {
       await refresh(true);
       setMessage("Ticket created.");
     } catch (e) {
+      if (e instanceof StaleRequest) return;
       if (e instanceof TypeError) {
         try {
           await refresh();
@@ -551,7 +559,7 @@ function Workspace() {
         setMessage(
           "The result is uncertain. Check the ticket list before submitting again.",
         );
-      } else setMessage((e as Error).message);
+      } else showError(e);
     } finally {
       setBusy(false);
     }
@@ -577,6 +585,7 @@ function Workspace() {
           : "Changes saved.",
       );
     } catch (e) {
+      if (e instanceof StaleRequest) return;
       setMessage(
         e instanceof TypeError
           ? "The result is uncertain. Review the ticket and history before retrying."
@@ -622,7 +631,7 @@ function Workspace() {
                 setShowBell(!showBell);
                 void api<Event[]>("/notifications")
                   .then(setNotifications)
-                  .catch((e: Error) => setMessage(e.message));
+                  .catch(showError);
               }}
               className="bell-button"
             >
@@ -745,7 +754,7 @@ function Workspace() {
                       void api<Ticket>(`/tickets/${n.ticketId}`)
                         .then(open)
                         .then(() => setShowBell(false))
-                        .catch((e: Error) => setMessage(e.message))
+                        .catch(showError)
                     }
                   >
                     {n.eventType.replaceAll("_", " ")} · {n.actor.displayName}
@@ -801,7 +810,7 @@ function Workspace() {
                     setApplied(next);
                     setShowFilters(false);
                   })
-                  .catch((error: Error) => setMessage(error.message));
+                  .catch(showError);
               }}
             >
               <label>
@@ -849,7 +858,7 @@ function Workspace() {
                       setApplied(next);
                       setShowFilters(false);
                     })
-                    .catch((error: Error) => setMessage(error.message));
+                    .catch(showError);
                 }}
               >
                 Clear filters
@@ -965,11 +974,7 @@ function Workspace() {
                       <button
                         className="block bg-white p-4 my-3 w-full text-left"
                         key={t.id}
-                        onClick={() =>
-                          void open(t).catch((e: Error) =>
-                            setMessage(e.message),
-                          )
-                        }
+                        onClick={() => void open(t).catch(showError)}
                       >
                         <span className="card-meta">
                           <span>#{t.id}</span>
