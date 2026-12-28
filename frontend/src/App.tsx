@@ -636,7 +636,11 @@ function Workspace() {
             </span>
             <button
               className="account-trigger"
-              aria-label="Account menu"
+              aria-label={`Account menu ${user.displayName
+                .split(" ")
+                .map((word) => word[0])
+                .join("")
+                .slice(0, 2)}`}
               aria-expanded={showAccount}
               onClick={() => setShowAccount(!showAccount)}
             >

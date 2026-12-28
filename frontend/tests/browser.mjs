@@ -4,6 +4,7 @@ import { chromium } from "@playwright/test";
 import { createServer } from "vite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 
 const server = await createServer({
   server: { host: "127.0.0.1", port: 5173, strictPort: true },
@@ -17,7 +18,10 @@ try {
     headless: true,
   });
   for (const width of [1440, 1280, 768, 390, 360]) {
-    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    const context = await browser.newContext({
+      viewport: { width, height: 800 },
+    });
+    const page = await context.newPage();
     const reporter = { id: 1, displayName: "Alex Reed", role: "REPORTER" };
     const operator = { id: 2, displayName: "Jordan Blake", role: "OPERATOR" };
     let actor = reporter;
@@ -121,6 +125,24 @@ try {
       return route.fulfill({ status: 404, json: { error: "Route not found" } });
     });
     await page.goto("http://127.0.0.1:5173");
+    async function checkAccessibility(label) {
+      const result = await new AxeBuilder({ page }).analyze();
+      const violations = result.violations
+        .filter(
+          (item) => item.impact === "critical" || item.impact === "serious",
+        )
+        .map((item) => ({
+          id: item.id,
+          nodes: item.nodes.map((node) => node.html),
+        }));
+      assert.deepEqual(
+        violations,
+        [],
+        `${label} accessibility issues at ${width}px`,
+      );
+    }
+    await page.getByLabel("Email").waitFor();
+    await checkAccessibility("Sign in");
     if (width === 1440 || width === 390)
       await page.screenshot({
         path: join(tmpdir(), `fractal-login-${width}.png`),
@@ -175,6 +197,7 @@ try {
       .fill("Printer stops during startup.");
     await page.getByRole("button", { name: "Create ticket" }).click();
     await page.getByRole("button", { name: /Printer offline/ }).waitFor();
+    await checkAccessibility("Reporter workspace");
     if (width === 1440 || width === 390)
       await page.screenshot({
         path: join(tmpdir(), `fractal-reporter-${width}.png`),
@@ -202,6 +225,7 @@ try {
     await page.getByLabel("Diagnosis").fill("Replaced the power supply");
     await page.getByRole("button", { name: "Resolve Ticket" }).click();
     await page.getByText("Replaced the power supply").waitFor();
+    await checkAccessibility("Ticket details");
     assert.equal(history.length, 4);
     if (width === 1440 || width === 390)
       await page.screenshot({
@@ -242,7 +266,7 @@ try {
     await page.getByText("Confirmed after repair.").waitFor();
     assert.equal(history.length, 5);
     console.log(`Browser fixture passed at ${width}px`);
-    await page.close();
+    await context.close();
   }
 } finally {
   await browser?.close();
